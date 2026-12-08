@@ -9,15 +9,15 @@
     "uspto",
     "uspto-odp"
   ],
-  "homepage": "https://github.com/ipalytics/patent-fetch#readme",
+  "homepage": "https://github.com/ipference/patent-fetch#readme",
   "bugs": {
-    "url": "https://github.com/ipalytics/patent-fetch/issues"
+    "url": "https://github.com/ipference/patent-fetch/issues"
   },
   "license": "MIT",
-  "author": "Ryan Roemer <ryan@ipalytics.com>",
+  "author": "Ryan Roemer <ryan@ipference.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ipalytics/patent-fetch.git"
+    "url": "git+https://github.com/ipference/patent-fetch.git"
   },
   "bin": {
     "patent-fetch": "bin/patent-fetch.mjs"

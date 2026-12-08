@@ -722,7 +722,7 @@ describe("download, ledger off", () => {
     assert.ok("err" in r.outcome);
     assert.equal(
       r.outcome.err.message,
-      `ipg240102.zip: download ended "quota-429" (HTTP 429); stopped the run. The key is blocked until 2026-11-22T00:00:00.000Z, and the file may be at its yearly cap: download it by hand at https://data.uspto.gov/ui/datasets/products/files/PTGRXML/2024/ipg240102.zip (the website allows a few tries per file); save it at ${join(storeDir, "uspto/ptgrxml/2024/ipg240102.zip")}, and a run after 2026-11-22T00:00:00.000Z adopts it with no download; see https://github.com/ipalytics/patent-fetch/blob/main/docs/downloads.md#downloading-a-capped-file-by-hand`,
+      `ipg240102.zip: download ended "quota-429" (HTTP 429); stopped the run. The key is blocked until 2026-11-22T00:00:00.000Z, and the file may be at its yearly cap: download it by hand at https://data.uspto.gov/ui/datasets/products/files/PTGRXML/2024/ipg240102.zip (the website allows a few tries per file); save it at ${join(storeDir, "uspto/ptgrxml/2024/ipg240102.zip")}, and a run after 2026-11-22T00:00:00.000Z adopts it with no download; see https://github.com/ipference/patent-fetch/blob/main/docs/downloads.md#downloading-a-capped-file-by-hand`,
     );
     assert.deepEqual(r.results, []);
   });
@@ -886,7 +886,7 @@ describe("download, ledger on", () => {
     assert.deepEqual(r.states, ["ipg240102.zip refused quota-cap", "ipg240109.zip downloaded"]);
     assert.equal(r.requests.filter((q) => q.includes("ipg240102")).length, 0);
     assert.deepEqual(r.warnings, [
-      `PTGRXML/ipg240102.zip: refused; 15 attempts counted since 2025-11-15T12:00:00.000Z reach the cap of 15; download it by hand at https://data.uspto.gov/ui/datasets/products/files/PTGRXML/2024/ipg240102.zip (the website allows a few tries per file); save it at ${join(storeDir, "uspto/ptgrxml/2024/ipg240102.zip")}, and the next run adopts it with no download; see https://github.com/ipalytics/patent-fetch/blob/main/docs/downloads.md#downloading-a-capped-file-by-hand`,
+      `PTGRXML/ipg240102.zip: refused; 15 attempts counted since 2025-11-15T12:00:00.000Z reach the cap of 15; download it by hand at https://data.uspto.gov/ui/datasets/products/files/PTGRXML/2024/ipg240102.zip (the website allows a few tries per file); save it at ${join(storeDir, "uspto/ptgrxml/2024/ipg240102.zip")}, and the next run adopts it with no download; see https://github.com/ipference/patent-fetch/blob/main/docs/downloads.md#downloading-a-capped-file-by-hand`,
     ]);
   });
 
@@ -938,7 +938,7 @@ describe("download, ledger on", () => {
     assert.ok("err" in r.outcome);
     assert.equal(
       r.outcome.err.message,
-      `ipg240102.zip: download ended "quota-429" (HTTP 429); stopped the run. The key is blocked until 2026-11-22T00:00:00.000Z, and the file may be at its yearly cap: download it by hand at https://data.uspto.gov/ui/datasets/products/files/PTGRXML/2024/ipg240102.zip (the website allows a few tries per file); save it at ${join(storeDir, "uspto/ptgrxml/2024/ipg240102.zip")}, and a run after 2026-11-22T00:00:00.000Z adopts it with no download; see https://github.com/ipalytics/patent-fetch/blob/main/docs/downloads.md#downloading-a-capped-file-by-hand`,
+      `ipg240102.zip: download ended "quota-429" (HTTP 429); stopped the run. The key is blocked until 2026-11-22T00:00:00.000Z, and the file may be at its yearly cap: download it by hand at https://data.uspto.gov/ui/datasets/products/files/PTGRXML/2024/ipg240102.zip (the website allows a few tries per file); save it at ${join(storeDir, "uspto/ptgrxml/2024/ipg240102.zip")}, and a run after 2026-11-22T00:00:00.000Z adopts it with no download; see https://github.com/ipference/patent-fetch/blob/main/docs/downloads.md#downloading-a-capped-file-by-hand`,
     );
     assert.deepEqual(
       (await l.records()).map((x) => x.result ?? x.type),
@@ -1896,7 +1896,7 @@ describe("download across stores", () => {
     assert.ok("err" in r.outcome);
     assert.equal(
       r.outcome.err.message,
-      `ipg240102.zip: download ended "quota-429" (HTTP 429); stopped the run. The key is blocked until 2026-11-22T00:00:00.000Z, and the file may be at its yearly cap: download it by hand at https://data.uspto.gov/ui/datasets/products/files/PTGRXML/2024/ipg240102.zip (the website allows a few tries per file); save it at <dir>/${REL} in a disk store <dir>, and a run after 2026-11-22T00:00:00.000Z with --from 2024-01-02 --to 2024-01-02 --store <dir> --store mem://b adopts it on disk and copies it with no download; see https://github.com/ipalytics/patent-fetch/blob/main/docs/downloads.md#downloading-a-capped-file-by-hand`,
+      `ipg240102.zip: download ended "quota-429" (HTTP 429); stopped the run. The key is blocked until 2026-11-22T00:00:00.000Z, and the file may be at its yearly cap: download it by hand at https://data.uspto.gov/ui/datasets/products/files/PTGRXML/2024/ipg240102.zip (the website allows a few tries per file); save it at <dir>/${REL} in a disk store <dir>, and a run after 2026-11-22T00:00:00.000Z with --from 2024-01-02 --to 2024-01-02 --store <dir> --store mem://b adopts it on disk and copies it with no download; see https://github.com/ipference/patent-fetch/blob/main/docs/downloads.md#downloading-a-capped-file-by-hand`,
     );
   });
 
