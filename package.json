@@ -45,15 +45,16 @@
     "dep:check": "npx npm-check-updates",
     "check:types": "tsc",
     "check:spec": "OPENSPEC_TELEMETRY=0 openspec validate --all --strict",
+    "release:version": "changeset version && npm install --package-lock-only --ignore-scripts",
     "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
     "@changesets/changelog-github": "^2.0.1",
-    "@changesets/cli": "^3.1.0",
-    "@fission-ai/openspec": "1.17.0",
-    "@types/node": "^26.6.6",
-    "oxfmt": "^0.77.0",
-    "oxlint": "^1.92.0",
+    "@changesets/cli": "^3.2.0",
+    "@fission-ai/openspec": "^2.0.0",
+    "@types/node": "^26.6.12",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
     "typescript": "^7.0.2"
   }
 }
