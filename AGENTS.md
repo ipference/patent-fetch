@@ -103,6 +103,9 @@ Don't commit or stage. The user reviews and commits. A PR that changes what ship
 `lib/`, or `package.json` fields users get, such as `dependencies`, `engines`, or `exports`) adds a
 changeset (`npx changeset`). Dev-only tooling doesn't.
 
+Before 1.0, use `patch` for fixes and compatible features and `minor` for breaking changes. Never
+`major`: it releases 1.0.0.
+
 ## Tuning these instructions
 
 This file should improve as we go. When the user corrects a pattern, or you notice a mistake that
