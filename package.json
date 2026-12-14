@@ -1,6 +1,6 @@
 {
   "name": "patent-fetch",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Bulk patent download utility.",
   "keywords": [
     "open-data-portal",
