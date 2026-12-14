@@ -1,5 +1,9 @@
 # Patent Fetch 📜
 
+[![npm version](https://img.shields.io/npm/v/patent-fetch)](https://www.npmjs.com/package/patent-fetch)
+[![CI](https://github.com/ipference/patent-fetch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ipference/patent-fetch/actions/workflows/ci.yml)
+[![license](https://img.shields.io/npm/l/patent-fetch)](https://github.com/ipference/patent-fetch/blob/main/LICENSE)
+
 Bulk download of USPTO full-text patent files from the Open Data Portal (ODP).
 
 ## Install
