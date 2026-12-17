@@ -3,7 +3,7 @@ import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
-import { hashFile, probe } from "../lib/store/disk.mjs";
+import { create, hashFile, probe } from "../lib/store/disk.mjs";
 import { recordPath, storePath } from "../lib/store/layout.mjs";
 import { readRecord, recordProblem, writeRecord } from "../lib/store/record.mjs";
 import { put, stuckStream, tempDir } from "./helpers.mjs";
@@ -276,6 +276,37 @@ describe("probe", () => {
       result.recordError,
       process.getuid?.() === 0 ? 'missing "v"' : "unreadable: EACCES",
     );
+  });
+});
+
+describe("names", () => {
+  const DIR = "uspto/ptgrxml/2024";
+
+  test("lists a folder's files and records", async () => {
+    const root = await tempDir();
+    await put({ path: join(root, DIR, "ipg240102_r1.zip"), text: "" });
+    await put({ path: join(root, DIR, "ipg240102_r1.zip.json"), text: "" });
+    await put({ path: join(root, "uspto/ptgrxml/2023/ipg230103.zip"), text: "" });
+
+    const names = await create({ location: root }).names?.(DIR);
+
+    assert.deepEqual(names?.toSorted(), ["ipg240102_r1.zip", "ipg240102_r1.zip.json"]);
+  });
+
+  test("a missing folder has none", async () => {
+    const root = await tempDir();
+
+    assert.deepEqual(await create({ location: root }).names?.(DIR), []);
+  });
+
+  test("a path that can't be read stops", async () => {
+    const root = await tempDir();
+    await put({ path: join(root, "uspto", "ptgrxml"), text: "a file where a directory goes" });
+
+    await assert.rejects(async () => create({ location: root }).names?.(DIR), {
+      name: "StopError",
+      message: `${join(root, DIR)}: can't read it (ENOTDIR); stopped the run`,
+    });
   });
 });
 

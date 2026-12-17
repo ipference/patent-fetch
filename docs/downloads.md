@@ -1,7 +1,8 @@
 # Downloads
 
 `patent-fetch download` fetches the files `patent-fetch list` prints for the same range into one or
-more stores, on disk or in an S3 bucket, one at a time. A file already held is checked, never fetched again. Run
+more stores, on disk or in an S3 bucket, one at a time. It also covers [newer revisions](#revisions)
+of them, on disk or in a listing it fetches. A file already held is checked, never fetched again. Run
 `patent-fetch download --help` for every flag.
 
 ```sh
@@ -13,15 +14,20 @@ patent-fetch download --year 2024 --store ~/patents --check   # report only: no 
 ## Revisions
 
 ODP sometimes posts a revision (`_r1`, `_r2`) of a week's file, at times years later. `list` and
-`download` know those in the built-in catalog. A run also processes any newer revision of a week in
-range when it fetches the product's listing, which it does when a file in range isn't held with a
-record. Those come after the catalog's files, and stderr names them. If a run ends without
-confirming one is in every store, rerun its week with `--find-revisions`, as the last warning says.
+`download` know those in the built-in catalog. A run also processes newer revisions of the weeks in
+range, after the catalog's files:
 
-When every file is held, no listing is fetched, and a notice says so for ranges ending after the
-catalog's snapshot date. `--find-revisions` fetches the listing of every product in range anyway. It
-needs `USPTO_API_KEY`, and takes about 14 requests per product, which aren't downloads. To check old
-weeks for late revisions without downloading:
+- **On disk:** any whose file or record is in the disk store, beside its original. They're checked,
+  adopted, and copied like any other file, with no request when held with a record.
+- **In a listing:** any in a product's listing, when the run fetches it, which it does when a file in
+  range isn't held with a record. Stderr names them. If a run ends without confirming one is in every
+  store, rerun its week with `--find-revisions`, as the last warning says.
+
+When every file is held, no listing is fetched, and a notice says later revisions weren't looked for,
+whatever the range. `--find-revisions` fetches the listing of every product in range anyway. It needs
+`USPTO_API_KEY`, and takes about 14 requests per product, which aren't downloads. A newer revision
+held only in S3 also needs it, since a run doesn't list the bucket. To check old weeks for late
+revisions without downloading:
 
 ```sh
 patent-fetch download --year 2023 --store ~/patents --check --find-revisions
@@ -133,7 +139,7 @@ times a file is fetched. See [ledger.md](ledger.md).
 | `download stalled`, `zip check stalled`, or `hashing stalled` (stops the run) | No data came, or the zip check or hash read none, for `--stall-timeout`, such as after the laptop slept or the network dropped. After a download, the `.part` is deleted, and with the ledger on the attempt is recorded `stalled`, so the next try needs `--allow-repeat`. A saved file being adopted is left in place: just rerun. See [Stopping and resuming a run]. |
 | `bad`                                                                         | Left in place and never downloaded again automatically. Check `patent-fetch ledger status <product>/<file>` before deleting it, since a re-download spends quota. Reasons are below.                                                                                                                                                                                    |
 | `skipped`, `no-space`                                                         | Free up room in staging (and in the store, if it's on another filesystem), then rerun.                                                                                                                                                                                                                                                                                  |
-| `skipped`, `unlisted`                                                         | The catalog knows the file but ODP's listing doesn't. Nothing to do in the tool.                                                                                                                                                                                                                                                                                        |
+| `skipped`, `unlisted`                                                         | The catalog or your disk store has the file, but ODP's listing doesn't. Nothing to do in the tool.                                                                                                                                                                                                                                                                      |
 | `a file appeared at <path> during the download` (stops the run)               | Someone saved the file mid-run. It's kept and the download deleted. Rerun: it's adopted or flagged `bad` like any held file.                                                                                                                                                                                                                                            |
 | `a copy appeared at <store> <path> during the run` (stops the run)            | Another machine uploaded the file first. Your copy is kept where the message says. Rerun: the next run checks the other copy.                                                                                                                                                                                                                                           |
 | `copy to <store> failed` or `copy from <store> failed` (stops the run)        | A network error, HTTP error, or stall, after three tries. Your copy is kept where the message says, and no quota was spent. Rerun once the store is reachable.                                                                                                                                                                                                          |

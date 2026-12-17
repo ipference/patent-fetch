@@ -614,11 +614,11 @@ describe("cli: download", () => {
     );
     assert.match(
       stderr,
-      /^patent-fetch: 2 files in range, 2024-01-02 to 2024-01-09\npatent-fetch: 2 held in \d+\.\ds\n$/,
+      /^patent-fetch: 2 files in range, 2024-01-02 to 2024-01-09\npatent-fetch: PTGRXML: revisions posted after .* weren't looked for; pass --find-revisions to fetch its listing\npatent-fetch: 2 held in \d+\.\ds\n$/,
     );
   });
 
-  test("--quiet leaves only the summary for an all-held run", async () => {
+  test("--quiet leaves only the revision notice and the summary for an all-held run", async () => {
     const dir = await heldStore();
     const { code, stdout, stderr } = await cliWith(
       { PATENT_FETCH_STORE_DIR: dir },
@@ -633,7 +633,10 @@ describe("cli: download", () => {
 
     assert.equal(code, 0);
     assert.equal(stdout.split("\n").length, 3);
-    assert.match(stderr, /^patent-fetch: 2 held in \d+\.\ds\n$/);
+    assert.match(
+      stderr,
+      /^patent-fetch: PTGRXML: revisions posted after .* weren't looked for; pass --find-revisions to fetch its listing\npatent-fetch: 2 held in \d+\.\ds\n$/,
+    );
   });
 
   test("FORCE_COLOR colors stderr but leaves piped stdout plain JSON", async () => {
@@ -675,7 +678,7 @@ describe("cli: download", () => {
     );
 
     assert.equal(code, 0);
-    assert.match(stderr, new RegExp(`^(${STAMPED}.*\n){2}$`));
+    assert.match(stderr, new RegExp(`^(${STAMPED}.*\n){3}$`));
     // Each stdout line is still a whole JSON result, with no stamp in front.
     assert.deepEqual(
       stdout

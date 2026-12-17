@@ -287,10 +287,11 @@ Options:
     },
     help: `Usage: patent-fetch download [options]
 
-Download the files "patent-fetch list" prints for the same range into each store, one at a time.
-Files already held are checked, not fetched. A held file with no record (such as one saved from
-the ODP website) is checked against ODP's listing and adopted. A bad or changed file is flagged and
-left alone, never downloaded again.
+Download the files "patent-fetch list" prints for the same range into each store, one at a time,
+then any newer revisions of them, on disk or in an ODP listing the run fetches. Files already held
+are checked, not fetched. A held file with no record (such as one saved from the ODP website) is
+checked against ODP's listing and adopted. A bad or changed file is flagged and left alone, never
+downloaded again.
 
 Prints one JSON line per file on stdout, ending with "at", the UTC time it resolved. Progress goes
 to stderr, ending with a summary and the run time: on a terminal, one live line for the download in

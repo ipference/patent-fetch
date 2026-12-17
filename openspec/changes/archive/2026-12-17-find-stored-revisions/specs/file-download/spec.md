@@ -181,9 +181,9 @@ application.
 #### Scenario: Application revision left unfinished
 
 - **WHEN** a `--type application` run without `--find-revisions` ends without confirming
-  `ipa240104_r1.zip`
+  `ipa240215_r1.zip`
 - **THEN** stderr has
-  `patent-fetch: ipa240104_r1.zip: not confirmed in every store; to check, pass --type application --find-revisions with a range that includes 2024-01-04`
+  `patent-fetch: ipa240215_r1.zip: not confirmed in every store; to check, pass --type application --find-revisions with a range that includes 2024-02-15`
 
 #### Scenario: Flag already given
 
