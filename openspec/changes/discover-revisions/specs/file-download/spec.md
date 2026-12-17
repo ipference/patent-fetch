@@ -88,6 +88,17 @@ didn't fetch, saying later revisions weren't looked for and naming `--find-revis
 - **WHEN** a run fetches the listing of every product in range
 - **THEN** stderr has no notice about unknown revisions
 
+### Requirement: Unfinished revision warning
+
+However a run ends, if a revision it found isn't in every store, stderr SHALL name each such revision
+once and say to pass `--find-revisions` on the next run.
+
+#### Scenario: Revision left unfinished
+
+- **WHEN** a run stops, or ends, with found revision `ipg261124_r1.zip` not in every store
+- **THEN** stderr has
+  `patent-fetch: ipg261124_r1.zip: not finished; pass --find-revisions on your next run, or it may miss it`
+
 ## MODIFIED Requirements
 
 ### Requirement: Files a run covers

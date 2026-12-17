@@ -38,6 +38,8 @@ Each group leaves `npm run check` green. Tests use the fake ODP and S3 servers, 
       `--check --find-revisions`; the revisions bullet in `README.md`; and in `docs/development.md`,
       that refreshing the catalog now matters only to `list` and to runs that fetch no listing. Add a
       `patch` changeset. Run `npm run check`
+- [x] 3.4 Warn at the end of any run that leaves a found revision unfinished, and note it in
+      `docs/downloads.md`. Verify with tests for a failed upload, a Ctrl-C, `--check`, and none left
 
 ## Workflow follow-up
 

@@ -15,7 +15,8 @@ patent-fetch download --year 2024 --store ~/patents --check   # report only: no 
 ODP sometimes posts a revision (`_r1`, `_r2`) of a week's file, at times years later. `list` and
 `download` know those in the built-in catalog. A run also processes any newer revision of a week in
 range when it fetches the product's listing, which it does when a file in range isn't held with a
-record. Those come after the catalog's files, and stderr names them.
+record. Those come after the catalog's files, and stderr names them. If a run leaves one unfinished,
+pass `--find-revisions` on the next run, as its last warning says: a plain rerun may not see it.
 
 When every file is held, no listing is fetched, and a notice says so for ranges ending after the
 catalog's snapshot date. `--find-revisions` fetches the listing of every product in range anyway. It

@@ -732,7 +732,7 @@ describe("download, ledger off", () => {
     assert.deepEqual(r.results, []);
   });
 
-  test("a listing URI that doesn't match the catalog path sends nothing", async (t) => {
+  test("a listing URI that doesn't match the expected path sends nothing", async (t) => {
     const storeDir = await tempDir();
     const odp = await fakeOdp(({ apiBase }) => ({
       api: {
@@ -752,7 +752,7 @@ describe("download, ledger off", () => {
     assert.ok("err" in r.outcome);
     assert.equal(
       r.outcome.err.message,
-      "ipg240102.zip: its listing URI doesn't match the catalog path PTGRXML/2024/ipg240102.zip; sent nothing",
+      "ipg240102.zip: its listing URI doesn't match the expected path PTGRXML/2024/ipg240102.zip; sent nothing",
     );
     assert.deepEqual(r.requests, [`api ${LISTING}`, `api ${LISTING}`]);
   });
@@ -2038,6 +2038,7 @@ describe("download: revisions found in a listing", () => {
       "ipg240109.zip downloaded",
       "ipg240102_r1.zip downloaded",
     ]);
+    assert.equal(r.warnings.filter((w) => w.includes("not finished")).length, 0);
     assert.deepEqual(r.results.at(-1), {
       date: "2024-01-02",
       product: "PTGRXML",
@@ -2110,7 +2111,39 @@ describe("download: revisions found in a listing", () => {
       "ipg240109.zip missing",
       "ipg240102_r1.zip missing",
     ]);
+    assert.equal(
+      r.warnings.at(-1),
+      "ipg240102_r1.zip: not finished; pass --find-revisions on your next run, or it may miss it",
+    );
     assert.deepEqual(r.requests, [`api ${LISTING}`, `api ${LISTING}`]);
+  });
+
+  test("a revision whose upload fails is named for the next run", async (t) => {
+    const s3 = await fakeS3();
+    t.after(s3.close);
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102 });
+    s3.fail("PUT", `raw/${storeFile(R0102)}`, 403, 10);
+
+    const r = await run({
+      t,
+      odp: await odpFor({ listed: [{ path: G0102 }, { path: R0102 }] }),
+      stores: [storeDir, "s3://raw"],
+      findRevisions: true,
+      env: {
+        USPTO_API_KEY: KEY,
+        PATENT_FETCH_S3_ENDPOINT: s3.endpoint,
+        PATENT_FETCH_S3_ACCESS_KEY_ID: s3.accessKeyId,
+        PATENT_FETCH_S3_SECRET_ACCESS_KEY: s3.secretAccessKey,
+      },
+    });
+
+    assert.ok("err" in r.outcome);
+    assert.deepEqual(r.states, ["ipg240102.zip copied", "ipg240102_r1.zip downloaded"]);
+    assert.equal(
+      r.warnings.at(-1),
+      "ipg240102_r1.zip: not finished; pass --find-revisions on your next run, or it may miss it",
+    );
   });
 
   test("another new file is ignored", async (t) => {
@@ -2251,8 +2284,8 @@ describe("download --find-revisions", () => {
     await hold({ storeDir, path: aps });
     await hold({ storeDir, path: xml });
     const odp = await fakeOdp(({ apiBase, signedBase }) => {
-      /** @type {(product: string, paths: string[]) => import("./helpers.mjs").FakeResponse} */
-      const listing = (product, paths) => ({
+      /** @type {(opts: { product: string, paths: string[] }) => import("./helpers.mjs").FakeResponse} */
+      const listing = ({ product, paths }) => ({
         json: listingPage({
           product,
           files: paths.map((path) => listingFile({ apiBase, path, fileSize: ZIP.length })),
@@ -2261,8 +2294,11 @@ describe("download --find-revisions", () => {
 
       return {
         api: {
-          "/api/v1/datasets/products/PTGRAPS": listing("PTGRAPS", [aps, apsRevision]),
-          [LISTING]: listing("PTGRXML", [xml]),
+          "/api/v1/datasets/products/PTGRAPS": listing({
+            product: "PTGRAPS",
+            paths: [aps, apsRevision],
+          }),
+          [LISTING]: listing({ product: "PTGRXML", paths: [xml] }),
           [`${FILES}${apsRevision}`]: {
             status: 302,
             headers: { location: `${signedBase}/s/${apsRevision}` },

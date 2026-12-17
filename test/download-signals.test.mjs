@@ -218,7 +218,11 @@ describe("download: graceful stop on the first SIGINT", () => {
     assert.equal(code, 2);
     assert.equal(
       out.stderr,
-      `${LEDGER_OFF}${FINISHING}stopped by SIGINT after finishing ipg240102.zip; run again to continue\n`,
+      [
+        `${LEDGER_OFF}${FINISHING}`,
+        "ipg240102_r1.zip: not finished; pass --find-revisions on your next run, or it may miss it\n",
+        "stopped by SIGINT after finishing ipg240102.zip; run again to continue\n",
+      ].join(""),
     );
     assert.deepEqual(fileRequests(odp.requests), [PATH]);
   });

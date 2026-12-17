@@ -65,7 +65,8 @@ aren't compared, as today.
 ## Risks / Trade-offs
 
 - [A found revision is known only to runs that fetch the listing] → Once stored it stays stored, and
-  the next run with a listing checks it. A fully held run prints the notice.
+  the next run with a listing checks it. A fully held run prints the notice. A run that leaves one
+  unfinished names it once at the end, rather than adding the flag to every rerun hint.
 - [ODP posts many revisions at once, as on 2024-09-30] → They download one at a time, 5 s apart, each
   counted once. `--check --find-revisions` shows them first.
 - [A revision's failed download stops the run] → Same rule as any file. Going last, it can't hold up
