@@ -40,6 +40,8 @@ Each group leaves `npm run check` green. Tests use the fake ODP and S3 servers, 
       `patch` changeset. Run `npm run check`
 - [x] 3.4 Warn at the end of any run that leaves a found revision unfinished, and note it in
       `docs/downloads.md`. Verify with tests for a failed upload, a Ctrl-C, `--check`, and none left
+- [x] 3.5 Keep the listing gap from one product to the next, and name `--type` in an application's
+      manual-save rerun command. Verify with download tests
 
 ## Workflow follow-up
 

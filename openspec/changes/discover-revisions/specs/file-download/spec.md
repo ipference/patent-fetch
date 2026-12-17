@@ -90,16 +90,39 @@ didn't fetch, saying later revisions weren't looked for and naming `--find-revis
 
 ### Requirement: Unfinished revision warning
 
-However a run ends, if a revision it found isn't in every store, stderr SHALL name each such revision
-once and say to pass `--find-revisions` on the next run.
+However a run ends, if it hasn't confirmed that a revision it found is in every store, stderr SHALL
+name each such revision once, and say to pass `--find-revisions` with a range that includes its week.
 
 #### Scenario: Revision left unfinished
 
-- **WHEN** a run stops, or ends, with found revision `ipg261124_r1.zip` not in every store
+- **WHEN** a run stops, or ends, without confirming `ipg261124_r1.zip`, found for week 2026-11-24
 - **THEN** stderr has
-  `patent-fetch: ipg261124_r1.zip: not finished; pass --find-revisions on your next run, or it may miss it`
+  `patent-fetch: ipg261124_r1.zip: not confirmed in every store; to check, pass --find-revisions with a range that includes 2026-11-24`
 
 ## MODIFIED Requirements
+
+### Requirement: Download requests
+
+A download SHALL request the file's listing URI, which MUST be the API's file URI for the file's
+expected path, with the key and redirects not followed. The expected path is the file's catalog
+path, or for a found revision its original's folder plus its name. A redirect to another host SHALL be fetched without the key. A
+redirect that stays on the API host SHALL stop the run with exit 2, sending nothing more.
+
+#### Scenario: Signed redirect
+
+- **WHEN** the API answers 302 with a `Location` on another host
+- **THEN** that URL is fetched with no `x-api-key` header
+
+#### Scenario: Redirect to the API host
+
+- **WHEN** the API answers 302 with a `Location` on the API's own host
+- **THEN** no further request is sent and the run exits 2
+
+#### Scenario: Listing URI elsewhere
+
+- **WHEN** a file's listing URI isn't under the API's file path, or names a path other than the
+  file's expected path
+- **THEN** no request is sent for it and the run exits 2
 
 ### Requirement: Files a run covers
 

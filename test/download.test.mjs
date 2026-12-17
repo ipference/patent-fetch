@@ -146,6 +146,7 @@ const odpFor = ({ listed = [], listing, api, signed = { body: ZIP } }) =>
  *   stores?: string[],
  *   stagingDir?: string,
  *   range?: { from: string, to: string },
+ *   type?: "grant" | "application",
  *   env?: Record<string, string>,
  *   check?: boolean,
  *   findRevisions?: boolean,
@@ -168,6 +169,7 @@ const run = async ({
   stores,
   stagingDir,
   range = WEEK,
+  type,
   env = { USPTO_API_KEY: KEY },
   check,
   findRevisions,
@@ -191,6 +193,7 @@ const run = async ({
   const time = fakeTime();
   const outcome = await download({
     ...range,
+    type,
     today: "2026-11-15",
     storeDir,
     stores,
@@ -1928,6 +1931,38 @@ describe("download across stores", () => {
     );
   });
 
+  test("an application's rerun command names the type", async (t) => {
+    const stagingDir = await tempDir();
+    const path = "APPXML/2024/ipa240104.zip";
+    const odp = await fakeOdp(({ apiBase }) => ({
+      api: {
+        "/api/v1/datasets/products/APPXML": {
+          json: listingPage({
+            product: "APPXML",
+            files: [listingFile({ apiBase, path, fileSize: ZIP.length })],
+          }),
+        },
+        [`${FILES}${path}`]: { status: 429 },
+      },
+    }));
+
+    const r = await run({
+      t,
+      odp,
+      type: "application",
+      range: { from: "2024-01-04", to: "2024-01-04" },
+      stores: ["mem://b"],
+      stagingDir,
+      open: opener({ mem: memory() }),
+    });
+
+    assert.ok("err" in r.outcome);
+    assert.match(
+      r.outcome.err.message,
+      / with --type application --from 2024-01-04 --to 2024-01-04 --store <dir> --store mem:\/\/b /,
+    );
+  });
+
   test("--check reports a file missing from one store as missing, and copies nothing", async (t) => {
     const storeDir = await tempDir();
     await hold({ storeDir, path: G0102 });
@@ -2038,7 +2073,7 @@ describe("download: revisions found in a listing", () => {
       "ipg240109.zip downloaded",
       "ipg240102_r1.zip downloaded",
     ]);
-    assert.equal(r.warnings.filter((w) => w.includes("not finished")).length, 0);
+    assert.equal(r.warnings.filter((w) => w.includes("not confirmed")).length, 0);
     assert.deepEqual(r.results.at(-1), {
       date: "2024-01-02",
       product: "PTGRXML",
@@ -2113,7 +2148,7 @@ describe("download: revisions found in a listing", () => {
     ]);
     assert.equal(
       r.warnings.at(-1),
-      "ipg240102_r1.zip: not finished; pass --find-revisions on your next run, or it may miss it",
+      "ipg240102_r1.zip: not confirmed in every store; to check, pass --find-revisions with a range that includes 2024-01-02",
     );
     assert.deepEqual(r.requests, [`api ${LISTING}`, `api ${LISTING}`]);
   });
@@ -2142,7 +2177,7 @@ describe("download: revisions found in a listing", () => {
     assert.deepEqual(r.states, ["ipg240102.zip copied", "ipg240102_r1.zip downloaded"]);
     assert.equal(
       r.warnings.at(-1),
-      "ipg240102_r1.zip: not finished; pass --find-revisions on your next run, or it may miss it",
+      "ipg240102_r1.zip: not confirmed in every store; to check, pass --find-revisions with a range that includes 2024-01-02",
     );
   });
 
@@ -2327,6 +2362,8 @@ describe("download --find-revisions", () => {
       `api ${LISTING}`,
       `api ${LISTING}`,
     ]);
+    // 1 s between each listing request, including from one product to the next.
+    assert.deepEqual(r.sleeps, [1000, 1000, 1000]);
   });
 });
 

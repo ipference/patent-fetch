@@ -220,7 +220,7 @@ describe("download: graceful stop on the first SIGINT", () => {
       out.stderr,
       [
         `${LEDGER_OFF}${FINISHING}`,
-        "ipg240102_r1.zip: not finished; pass --find-revisions on your next run, or it may miss it\n",
+        "ipg240102_r1.zip: not confirmed in every store; to check, pass --find-revisions with a range that includes 2024-01-02\n",
         "stopped by SIGINT after finishing ipg240102.zip; run again to continue\n",
       ].join(""),
     );
