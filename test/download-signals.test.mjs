@@ -25,35 +25,36 @@ const exists = (path) =>
 /**
  * A fake ODP listing ipg240102.zip and ipg240109.zip. The first file's body is `first`.
  *
- * @param {{ zip: Buffer, first: import("./helpers.mjs").FakeResponse }} opts
+ * @param {{ zip: Buffer, first: import("./helpers.mjs").FakeResponse, next?: string }} opts `next`
+ *   is the second file's path
  */
-const twoFiles = ({ zip, first }) =>
+const twoFiles = ({ zip, first, next = NEXT }) =>
   fakeOdp(({ apiBase, signedBase }) => ({
     api: {
       "/api/v1/datasets/products/PTGRXML": {
         json: listingPage({
           product: "PTGRXML",
-          files: [PATH, NEXT].map((path) => listingFile({ apiBase, path, fileSize: zip.length })),
+          files: [PATH, next].map((path) => listingFile({ apiBase, path, fileSize: zip.length })),
         }),
       },
       ...Object.fromEntries(
-        [PATH, NEXT].map((path) => [
+        [PATH, next].map((path) => [
           `/api/v1/datasets/products/files/${path}`,
           { status: 302, headers: { location: `${signedBase}/s/${path}` } },
         ]),
       ),
     },
-    signed: { [`/s/${PATH}`]: first, [`/s/${NEXT}`]: { body: zip } },
+    signed: { [`/s/${PATH}`]: first, [`/s/${next}`]: { body: zip } },
   }));
 
 /**
  * Start a download run of both files, with the ledger off unless `ledgerDir` is given. `mode` is
  * the child's: `stuck` or `stuck-1s` for a zip test that never reads.
  *
- * @param {{ storeDir: string, apiBase: string, ledgerDir?: string, mode?: string }} opts
+ * @param {{ storeDir: string, apiBase: string, to?: string, ledgerDir?: string, mode?: string }} opts
  */
-const startChild = ({ storeDir, apiBase, ledgerDir, mode }) => {
-  const args = [CHILD, storeDir, apiBase, "2024-01-09", ledgerDir ?? "", ...(mode ? [mode] : [])];
+const startChild = ({ storeDir, apiBase, to = "2024-01-09", ledgerDir, mode }) => {
+  const args = [CHILD, storeDir, apiBase, to, ledgerDir ?? "", ...(mode ? [mode] : [])];
   const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"] });
   const out = { stdout: "", stderr: "" };
   child.stdout.on("data", (d) => {
@@ -194,6 +195,35 @@ describe("download: graceful stop on the first SIGINT", () => {
     assert.equal(code, 2);
     assert.ok(performance.now() - signaled < 3000, "exited before the 5 s gap ran out");
     assert.equal(out.stderr, `${LEDGER_OFF}stopped by SIGINT; run again to continue\n`);
+    assert.deepEqual(fileRequests(odp.requests), [PATH]);
+  });
+
+  test("Ctrl-C on the last catalog file leaves a found revision for the next run", async (t) => {
+    const { zip, storeDir, part } = await setup();
+    const body = held(zip);
+    const odp = await twoFiles({
+      zip,
+      first: body.response,
+      next: "PTGRXML/2024/ipg240102_r1.zip",
+    });
+    t.after(odp.close);
+    const { child, out, exited } = startChild({ storeDir, apiBase: odp.apiBase, to: "2024-01-02" });
+    await waitFor(() => exists(part));
+
+    child.kill("SIGINT");
+    await waitFor(() => out.stderr.includes(FINISHING));
+    body.release();
+    const [code] = await exited;
+
+    assert.equal(code, 2);
+    assert.equal(
+      out.stderr,
+      [
+        `${LEDGER_OFF}${FINISHING}`,
+        "ipg240102_r1.zip: not confirmed in every store; to check, pass --find-revisions with a range that includes 2024-01-02\n",
+        "stopped by SIGINT after finishing ipg240102.zip; run again to continue\n",
+      ].join(""),
+    );
     assert.deepEqual(fileRequests(odp.requests), [PATH]);
   });
 

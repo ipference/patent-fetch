@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { REVISIONS, SNAPSHOT_DATE } from "../lib/catalog-data.mjs";
-import { catalogFiles } from "../lib/catalog.mjs";
+import { catalogFiles, newRevisions } from "../lib/catalog.mjs";
 import FIXTURE from "./fixtures/odp-listing.json" with { type: "json" };
 
 /** @param {string} path */
@@ -123,5 +123,111 @@ describe("catalog: weeks and file names", () => {
       catalogFiles({ type: "application", from: "2000-01-01", to: "2000-12-31" }),
       [],
     );
+  });
+});
+
+describe("newRevisions", () => {
+  const grants = /** @type {const} */ ({
+    type: "grant",
+    from: "2024-01-02",
+    to: "2024-01-09",
+    product: "PTGRXML",
+  });
+
+  test("a new r1", () => {
+    assert.deepEqual(newRevisions({ ...grants, names: ["ipg240102.zip", "ipg240102_r1.zip"] }), [
+      {
+        date: "2024-01-02",
+        product: "PTGRXML",
+        file: "ipg240102_r1.zip",
+        revision: "r1",
+        path: "PTGRXML/2024/ipg240102_r1.zip",
+      },
+    ]);
+  });
+
+  test("by date, then revision number", () => {
+    const names = ["ipg240109_r1.zip", "ipg240102_r10.zip", "ipg240102_r2.zip"];
+
+    assert.deepEqual(
+      newRevisions({ ...grants, names }).map((f) => f.file),
+      ["ipg240102_r2.zip", "ipg240102_r10.zip", "ipg240109_r1.zip"],
+    );
+  });
+
+  test("a new r2 of a week whose r1 is known", () => {
+    const names = ["ipa230713.zip", "ipa230713_r1.zip", "ipa230713_r2.zip"];
+
+    assert.deepEqual(
+      newRevisions({
+        type: "application",
+        from: "2023-07-13",
+        to: "2023-07-13",
+        product: "APPXML",
+        names,
+      }),
+      [
+        {
+          date: "2023-07-13",
+          product: "APPXML",
+          file: "ipa230713_r2.zip",
+          revision: "r2",
+          path: "APPXML/2023/ipa230713_r2.zip",
+        },
+      ],
+    );
+  });
+
+  test("an APS name", () => {
+    assert.deepEqual(
+      newRevisions({
+        type: "grant",
+        from: "1976-01-06",
+        to: "1976-01-06",
+        product: "PTGRAPS",
+        names: ["pftaps19760106_wk01_r1.zip"],
+      }),
+      [
+        {
+          date: "1976-01-06",
+          product: "PTGRAPS",
+          file: "pftaps19760106_wk01_r1.zip",
+          revision: "r1",
+          path: "PTGRAPS/1976/pftaps19760106_wk01_r1.zip",
+        },
+      ],
+    );
+  });
+
+  test("ignores other ranges, products, and suffixes", () => {
+    const names = [
+      "ipg240116_r1.zip",
+      "ipa240104_r1.zip",
+      "ipg240102-errata.zip",
+      "ipg240102_r1.tar",
+      "ipg240102_v2.zip",
+    ];
+
+    assert.deepEqual(newRevisions({ ...grants, names }), []);
+    assert.deepEqual(
+      newRevisions({ ...grants, product: "PTGRAPS", names: ["ipg240102_r1.zip"] }),
+      [],
+    );
+  });
+
+  test("finds none in the listing the catalog was built from", () => {
+    for (const [type, product] of /** @type {const} */ ([
+      ["grant", "PTGRAPS"],
+      ["grant", "PTGRXML"],
+      ["application", "APPXML"],
+    ])) {
+      const names = (FIXTURE.products[product] ?? []).map((path) => path.split("/").at(-1) ?? "");
+
+      assert.ok(names.length > 0);
+      assert.deepEqual(
+        newRevisions({ type, from: "1976-01-01", to: FIXTURE.captureDate, product, names }),
+        [],
+      );
+    }
   });
 });

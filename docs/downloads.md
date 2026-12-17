@@ -1,13 +1,36 @@
 # Downloads
 
 `patent-fetch download` fetches the files `patent-fetch list` prints for the same range into one or
-more stores, on disk or in an S3 bucket, one at a time. A file already held is checked, never fetched again. Run
+more stores, on disk or in an S3 bucket, one at a time. It also covers [newer revisions](#revisions)
+of them, on disk or in a listing it fetches. A file already held is checked, never fetched again. Run
 `patent-fetch download --help` for every flag.
 
 ```sh
 export USPTO_API_KEY=...
 patent-fetch download --year 2024 --store ~/patents
 patent-fetch download --year 2024 --store ~/patents --check   # report only: no downloads, no writes
+```
+
+## Revisions
+
+ODP sometimes posts a revision (`_r1`, `_r2`) of a week's file, at times years later. `list` and
+`download` know those in the built-in catalog. A run also processes newer revisions of the weeks in
+range, after the catalog's files:
+
+- **On disk:** any whose file or record is in the disk store, beside its original. They're checked,
+  adopted, and copied like any other file, with no request when held with a record.
+- **In a listing:** any in a product's listing, when the run fetches it, which it does when a file in
+  range isn't held with a record. Stderr names them. If a run ends without confirming one is in every
+  store, rerun its week with `--find-revisions`, as the last warning says.
+
+When every file is held, no listing is fetched, and a notice says later revisions weren't looked for,
+whatever the range. `--find-revisions` fetches the listing of every product in range anyway. It needs
+`USPTO_API_KEY`, and takes about 14 requests per product, which aren't downloads. A newer revision
+held only in S3 also needs it, since a run doesn't list the bucket. To check old weeks for late
+revisions without downloading:
+
+```sh
+patent-fetch download --year 2023 --store ~/patents --check --find-revisions
 ```
 
 ## Where files go
@@ -29,7 +52,7 @@ patent-fetch download --year 2024 --store ~/patents --check   # report only: no 
   leftover `.part` is deleted before that file's next download, which starts from zero.
 - `USPTO_API_KEY` is the API key. It's read from the environment or the `--env` file, sent only to the API host,
   and never sent to the signed download URL or printed. `--check` needs it only when a file in range
-  has no record and so needs a listing.
+  has no record, or with `--find-revisions`, and so needs a listing.
 - `--env <path>` reads variables from a `.env` file. A non-empty process variable wins over the
   file. The file can't set `HOME` or `XDG_STATE_HOME`. Given twice, the last one wins.
 - `--source` (default `uspto`) is the path's first folder and picks the ledger's rules.
@@ -93,8 +116,8 @@ stop exits 2 at once, and later files get no line. Usage errors exit 1.
 How it treats ODP:
 
 - Requests are serial, and downloads start at least 5 s apart.
-- A product's listing is fetched once per run, and only when one of its files has no record. A
-  listing is not a download attempt.
+- A product's listing is fetched once per run, and only when one of its files has no record, or with
+  `--find-revisions`. A listing is not a download attempt.
 - Before reserving a download, it checks that staging (and the store, if on another filesystem) has
   the file's size plus 256 MiB free.
 - Any download outcome other than success stops the run, since a bad body may be a block page.
@@ -116,7 +139,7 @@ times a file is fetched. See [ledger.md](ledger.md).
 | `download stalled`, `zip check stalled`, or `hashing stalled` (stops the run) | No data came, or the zip check or hash read none, for `--stall-timeout`, such as after the laptop slept or the network dropped. After a download, the `.part` is deleted, and with the ledger on the attempt is recorded `stalled`, so the next try needs `--allow-repeat`. A saved file being adopted is left in place: just rerun. See [Stopping and resuming a run]. |
 | `bad`                                                                         | Left in place and never downloaded again automatically. Check `patent-fetch ledger status <product>/<file>` before deleting it, since a re-download spends quota. Reasons are below.                                                                                                                                                                                    |
 | `skipped`, `no-space`                                                         | Free up room in staging (and in the store, if it's on another filesystem), then rerun.                                                                                                                                                                                                                                                                                  |
-| `skipped`, `unlisted`                                                         | The catalog knows the file but ODP's listing doesn't. Nothing to do in the tool.                                                                                                                                                                                                                                                                                        |
+| `skipped`, `unlisted`                                                         | The catalog or your disk store has the file, but ODP's listing doesn't. Nothing to do in the tool.                                                                                                                                                                                                                                                                      |
 | `a file appeared at <path> during the download` (stops the run)               | Someone saved the file mid-run. It's kept and the download deleted. Rerun: it's adopted or flagged `bad` like any held file.                                                                                                                                                                                                                                            |
 | `a copy appeared at <store> <path> during the run` (stops the run)            | Another machine uploaded the file first. Your copy is kept where the message says. Rerun: the next run checks the other copy.                                                                                                                                                                                                                                           |
 | `copy to <store> failed` or `copy from <store> failed` (stops the run)        | A network error, HTTP error, or stall, after three tries. Your copy is kept where the message says, and no quota was spent. Rerun once the store is reachable.                                                                                                                                                                                                          |

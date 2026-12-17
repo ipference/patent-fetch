@@ -56,13 +56,15 @@ like this:
 - `apiUrl` is the bare API download URL, which needs an API key. A request redirects to the same
   kind of signed link and counts as a download.
 - A revised week lists the original, then each revision (`r1`, `r2`). Revisions come from a catalog
-  snapshot, so a notice on stderr says when a range ends after it.
+  snapshot, so a notice on stderr says when a range ends after it. `download` also picks up
+  [newer ones](docs/downloads.md#revisions).
 
 Run `patent-fetch list --help` for every flag.
 
 ## `download`
 
-Downloads the files `list` prints for the same range into one or more stores, one at a time. Files
+Downloads the files `list` prints for the same range into one or more stores, one at a time, then any
+[newer revisions](docs/downloads.md#revisions) of them on disk or in an ODP listing it fetches. Files
 already held are checked, not fetched. It needs `USPTO_API_KEY` and a store: `--store <location>`
 (a directory, a `file:` URL, or `s3://<bucket>[/<prefix>]`, repeatable), `--store-dir <path>`,
 `PATENT_FETCH_STORES`, or `PATENT_FETCH_STORE_DIR`.

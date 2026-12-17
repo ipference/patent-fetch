@@ -336,7 +336,7 @@ describe("download", () => {
         uri: `${apiBase}/api/v1/datasets/products/files/PTGRXML/2023/ipg240102.zip`,
         path,
       }),
-      "its listing URI doesn't match the catalog path PTGRXML/2024/ipg240102.zip",
+      "its listing URI doesn't match the expected path PTGRXML/2024/ipg240102.zip",
     );
   });
 
