@@ -274,6 +274,7 @@ Options:
       "store-dir": { type: "string" },
       "staging-dir": { type: "string" },
       check: { type: "boolean" },
+      "find-revisions": { type: "boolean" },
       "stall-timeout": { type: "string" },
       ...LEDGER_OPTIONS,
       "no-ledger": { type: "boolean" },
@@ -294,7 +295,8 @@ left alone, never downloaded again.
 Prints one JSON line per file on stdout, ending with "at", the UTC time it resolved. Progress goes
 to stderr, ending with a summary and the run time: on a terminal, one live line for the download in
 flight; otherwise a line every 30 s. Exits 0 when every file is held, adopted, downloaded, or
-copied, and 2 otherwise. Needs USPTO_API_KEY, except with --check when every file in range has a record.
+copied, and 2 otherwise. Needs USPTO_API_KEY, except with --check when every file in range has a
+record and --find-revisions isn't given.
 
 Range:
   --type <grant|application>  File type (default: grant)
@@ -303,6 +305,8 @@ Range:
   --from <date>               Range start: YYYY, YYYY-MM, or YYYY-MM-DD
                               (default: the first week of the type)
   --to <date>                 Range end, same formats (default: today, UTC)
+  --find-revisions            Fetch the listing of every product in range, even when every file is
+                              held, to find revisions newer than the built-in catalog
 
 Store:
   --store <location>          Where files are kept: a directory path, a file: URL, or
@@ -378,6 +382,7 @@ Output:
           stagingDir: str(values["staging-dir"]),
           source: str(values.source),
           check: values.check === true,
+          findRevisions: values["find-revisions"] === true,
           stallTimeout: str(values["stall-timeout"]),
           ledgerDir: str(values["ledger-dir"]),
           noLedger: values["no-ledger"] === true,

@@ -65,7 +65,8 @@ store:
 ## Refreshing the catalog
 
 `list` builds file names from rules, plus a list of revision files (`_r1`, `_r2`) taken from an ODP
-listing snapshot. To pick up revisions posted since, capture fresh listings and rebuild:
+listing snapshot. `download` finds newer ones in any listing it fetches, so refreshing matters only to
+`list` and to runs that fetch no listing. To refresh, capture fresh listings and rebuild:
 
 1. Save the listings for `PTGRAPS`, `PTGRXML`, and `APPXML` as `<dir>/<product>.json`, each
    `{ fetchedAt, files }`. This needs an API key and uses the metadata quota, not downloads.

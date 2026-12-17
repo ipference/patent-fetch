@@ -56,7 +56,8 @@ like this:
 - `apiUrl` is the bare API download URL, which needs an API key. A request redirects to the same
   kind of signed link and counts as a download.
 - A revised week lists the original, then each revision (`r1`, `r2`). Revisions come from a catalog
-  snapshot, so a notice on stderr says when a range ends after it.
+  snapshot, so a notice on stderr says when a range ends after it. `download` also picks up
+  [newer ones](docs/downloads.md#revisions).
 
 Run `patent-fetch list --help` for every flag.
 

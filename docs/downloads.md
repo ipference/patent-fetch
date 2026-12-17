@@ -10,6 +10,22 @@ patent-fetch download --year 2024 --store ~/patents
 patent-fetch download --year 2024 --store ~/patents --check   # report only: no downloads, no writes
 ```
 
+## Revisions
+
+ODP sometimes posts a revision (`_r1`, `_r2`) of a week's file, at times years later. `list` and
+`download` know those in the built-in catalog. A run also processes any newer revision of a week in
+range when it fetches the product's listing, which it does when a file in range isn't held with a
+record. Those come after the catalog's files, and stderr names them.
+
+When every file is held, no listing is fetched, and a notice says so for ranges ending after the
+catalog's snapshot date. `--find-revisions` fetches the listing of every product in range anyway. It
+needs `USPTO_API_KEY`, and takes about 14 requests per product, which aren't downloads. To check old
+weeks for late revisions without downloading:
+
+```sh
+patent-fetch download --year 2023 --store ~/patents --check --find-revisions
+```
+
 ## Where files go
 
 ```
@@ -29,7 +45,7 @@ patent-fetch download --year 2024 --store ~/patents --check   # report only: no 
   leftover `.part` is deleted before that file's next download, which starts from zero.
 - `USPTO_API_KEY` is the API key. It's read from the environment or the `--env` file, sent only to the API host,
   and never sent to the signed download URL or printed. `--check` needs it only when a file in range
-  has no record and so needs a listing.
+  has no record, or with `--find-revisions`, and so needs a listing.
 - `--env <path>` reads variables from a `.env` file. A non-empty process variable wins over the
   file. The file can't set `HOME` or `XDG_STATE_HOME`. Given twice, the last one wins.
 - `--source` (default `uspto`) is the path's first folder and picks the ledger's rules.
@@ -93,8 +109,8 @@ stop exits 2 at once, and later files get no line. Usage errors exit 1.
 How it treats ODP:
 
 - Requests are serial, and downloads start at least 5 s apart.
-- A product's listing is fetched once per run, and only when one of its files has no record. A
-  listing is not a download attempt.
+- A product's listing is fetched once per run, and only when one of its files has no record, or with
+  `--find-revisions`. A listing is not a download attempt.
 - Before reserving a download, it checks that staging (and the store, if on another filesystem) has
   the file's size plus 256 MiB free.
 - Any download outcome other than success stops the run, since a bad body may be a block page.

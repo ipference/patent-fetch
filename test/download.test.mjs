@@ -43,6 +43,8 @@ const G0109 = "PTGRXML/2024/ipg240109.zip";
 const WEEK = { from: "2024-01-02", to: "2024-01-02" };
 /** Two weeks: ipg240102.zip, ipg240109.zip */
 const TWO_WEEKS = { from: "2024-01-02", to: "2024-01-09" };
+/** A revision of the first week that the catalog lacks. */
+const R0102 = "PTGRXML/2024/ipg240102_r1.zip";
 
 /** @param {string} path */
 const exists = (path) =>
@@ -146,6 +148,7 @@ const odpFor = ({ listed = [], listing, api, signed = { body: ZIP } }) =>
  *   range?: { from: string, to: string },
  *   env?: Record<string, string>,
  *   check?: boolean,
+ *   findRevisions?: boolean,
  *   ledgerDir?: string,
  *   allowRepeat?: boolean,
  *   stallTimeout?: string,
@@ -167,6 +170,7 @@ const run = async ({
   range = WEEK,
   env = { USPTO_API_KEY: KEY },
   check,
+  findRevisions,
   ledgerDir,
   allowRepeat,
   stallTimeout,
@@ -192,6 +196,7 @@ const run = async ({
     stores,
     stagingDir,
     check,
+    findRevisions,
     ledgerDir,
     host: ledgerDir ? "a" : undefined,
     allowRepeat,
@@ -1485,6 +1490,29 @@ describe("download across stores", () => {
       };
     };
 
+  test("a found revision held only in the other store is copied, with no download", async (t) => {
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102 });
+    const mem = memory({
+      objects: new Map([
+        [REL, { bytes: ZIP, record: RECORD }],
+        [storeFile(R0102), { bytes: ZIP, record: { ...RECORD, path: R0102 } }],
+      ]),
+    });
+
+    const r = await run({
+      t,
+      odp: await odpFor({ listed: [{ path: G0102 }, { path: R0102 }] }),
+      stores: [storeDir, "mem://b"],
+      open: opener({ mem }),
+      findRevisions: true,
+    });
+
+    assert.deepEqual(r.states, ["ipg240102.zip held", "ipg240102_r1.zip copied"]);
+    assert.deepEqual(r.requests, [`api ${LISTING}`, `api ${LISTING}`]);
+    assert.deepEqual(await readFile(join(storeDir, storeFile(R0102))), ZIP);
+  });
+
   test("disk has it, the other store doesn't: copied up with no ODP request", async (t) => {
     const storeDir = await tempDir();
     await hold({ storeDir, path: G0102 });
@@ -1987,5 +2015,308 @@ describe("download with a remote store that fails", () => {
       "ipg240102.zip: checking mem://b failed (fetch failed); stopped the run",
     );
     assert.deepEqual(r.requests, []);
+  });
+});
+
+describe("download: revisions found in a listing", () => {
+  const LISTED = [{ path: G0102 }, { path: G0109 }, { path: R0102 }];
+
+  test("a new revision of an earlier week comes after the catalog's files", async (t) => {
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102 });
+
+    const r = await run({
+      t,
+      odp: await odpFor({ listed: LISTED }),
+      storeDir,
+      range: TWO_WEEKS,
+    });
+
+    assert.deepEqual(r.outcome, { complete: true });
+    assert.deepEqual(r.states, [
+      "ipg240102.zip held",
+      "ipg240109.zip downloaded",
+      "ipg240102_r1.zip downloaded",
+    ]);
+    assert.deepEqual(r.results.at(-1), {
+      date: "2024-01-02",
+      product: "PTGRXML",
+      file: "ipg240102_r1.zip",
+      path: "uspto/ptgrxml/2024/ipg240102_r1.zip",
+      state: "downloaded",
+    });
+    assert.deepEqual(r.requests, [
+      `api ${LISTING}`,
+      `api ${LISTING}`,
+      `api ${FILES}${G0109}`,
+      `signed /s/${G0109}`,
+      `api ${FILES}${R0102}`,
+      `signed /s/${R0102}`,
+    ]);
+    // 1 s between the listing pages, then at least 5 s between the downloads.
+    assert.deepEqual(r.sleeps, [1000, 5000]);
+    assert.deepEqual(
+      r.events.filter((e) => e.type === "revisions-found"),
+      [{ type: "revisions-found", product: "PTGRXML", files: ["ipg240102_r1.zip"] }],
+    );
+    assert.equal((await recordOf(storeDir, R0102)).path, R0102);
+  });
+
+  test("a revision already held is not downloaded", async (t) => {
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102 });
+    await hold({ storeDir, path: R0102 });
+
+    const r = await run({
+      t,
+      odp: await odpFor({ listed: LISTED }),
+      storeDir,
+      range: TWO_WEEKS,
+    });
+
+    assert.deepEqual(r.states, [
+      "ipg240102.zip held",
+      "ipg240109.zip downloaded",
+      "ipg240102_r1.zip held",
+    ]);
+    assert.equal(r.requests.filter((q) => q.includes("_r1")).length, 0);
+  });
+
+  test("a revision outside the range gets no result", async (t) => {
+    const storeDir = await tempDir();
+    const listed = [{ path: G0102 }, { path: "PTGRXML/2024/ipg240109_r1.zip" }];
+
+    const r = await run({ t, odp: await odpFor({ listed }), storeDir });
+
+    assert.deepEqual(r.states, ["ipg240102.zip downloaded"]);
+    assert.equal(r.requests.filter((q) => q.includes("_r1")).length, 0);
+  });
+
+  test("--check reports an unheld revision missing, with no download", async (t) => {
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102 });
+
+    const r = await run({
+      t,
+      odp: await odpFor({ listed: LISTED }),
+      storeDir,
+      range: TWO_WEEKS,
+      check: true,
+    });
+
+    assert.deepEqual(r.outcome, { complete: false });
+    assert.deepEqual(r.states, [
+      "ipg240102.zip held",
+      "ipg240109.zip missing",
+      "ipg240102_r1.zip missing",
+    ]);
+    assert.deepEqual(r.requests, [`api ${LISTING}`, `api ${LISTING}`]);
+  });
+
+  test("another new file is ignored", async (t) => {
+    const storeDir = await tempDir();
+    const listed = [{ path: G0102 }, { path: "PTGRXML/2024/ipg240102-errata.zip" }];
+
+    const r = await run({ t, odp: await odpFor({ listed }), storeDir });
+
+    assert.deepEqual(r.states, ["ipg240102.zip downloaded"]);
+    assert.equal(r.requests.filter((q) => q.includes("errata")).length, 0);
+  });
+
+  test("with the ledger on, a revision is reserved under its own name and path", async (t) => {
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102 });
+    const l = await ledger();
+
+    await run({
+      t,
+      odp: await odpFor({ listed: [{ path: G0102 }, { path: R0102 }] }),
+      storeDir,
+      ledgerDir: l.root,
+      findRevisions: true,
+    });
+
+    assert.deepEqual(
+      (await l.records()).map((x) => [x.type, x.file ?? x.result, x.path]),
+      [
+        ["reserve", "PTGRXML/ipg240102_r1.zip", R0102],
+        ["outcome", "ok", undefined],
+      ],
+    );
+  });
+
+  test("a capped revision's manual download needs --find-revisions to be adopted", async (t) => {
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102 });
+    const l = await ledger(
+      Array.from({ length: 15 }, (_, i) => [
+        reserveRec({
+          id: `r.${i}`,
+          at: "2026-06-01T00:00:00.000Z",
+          file: "PTGRXML/ipg240102_r1.zip",
+          path: R0102,
+        }),
+        outcomeRec({ id: `r.${i}`, at: "2026-06-01T00:00:01.000Z" }),
+      ]).flat(),
+    );
+
+    const r = await run({
+      t,
+      odp: await odpFor({ listed: [{ path: G0102 }, { path: R0102 }] }),
+      storeDir,
+      ledgerDir: l.root,
+      findRevisions: true,
+    });
+
+    assert.deepEqual(r.states, ["ipg240102.zip held", "ipg240102_r1.zip refused quota-cap"]);
+    assert.ok(r.warnings[0]?.includes("and the next run with --find-revisions adopts it"));
+  });
+});
+
+describe("download --find-revisions", () => {
+  test("a complete range with a late revision downloads it", async (t) => {
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102 });
+    await hold({ storeDir, path: G0109 });
+
+    const r = await run({
+      t,
+      odp: await odpFor({ listed: [{ path: G0102 }, { path: G0109 }, { path: R0102 }] }),
+      storeDir,
+      range: TWO_WEEKS,
+      findRevisions: true,
+    });
+
+    assert.deepEqual(r.outcome, { complete: true });
+    assert.deepEqual(r.states, [
+      "ipg240102.zip held",
+      "ipg240109.zip held",
+      "ipg240102_r1.zip downloaded",
+    ]);
+  });
+
+  test("a held file replaced upstream is bad, with no download", async (t) => {
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102, lastmodified: "2023-01-01 00:00:00" });
+
+    const r = await run({
+      t,
+      odp: await odpFor({ listed: [{ path: G0102 }] }),
+      storeDir,
+      findRevisions: true,
+    });
+
+    assert.deepEqual(r.states, ["ipg240102.zip bad changed"]);
+    assert.deepEqual(r.requests, [`api ${LISTING}`, `api ${LISTING}`]);
+  });
+
+  test("--check with no API key is a usage error, with nothing requested", async (t) => {
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102 });
+
+    const r = await run({
+      t,
+      odp: await odpFor({}),
+      storeDir,
+      check: true,
+      findRevisions: true,
+      env: {},
+    });
+
+    assert.ok("err" in r.outcome);
+    assert.equal(r.outcome.err.name, "UsageError");
+    assert.match(r.outcome.err.message, /^USPTO_API_KEY: not set/);
+    assert.deepEqual(r.requests, []);
+  });
+
+  test("an empty range fetches nothing", async (t) => {
+    const storeDir = await tempDir();
+
+    const r = await run({
+      t,
+      odp: await odpFor({}),
+      storeDir,
+      range: { from: "2024-01-03", to: "2024-01-08" },
+      findRevisions: true,
+    });
+
+    assert.deepEqual(r.requests, []);
+  });
+
+  test("each product's listing is fetched once, and its revisions come last", async (t) => {
+    const aps = "PTGRAPS/2001/pftaps20011225_wk52.zip";
+    const apsRevision = "PTGRAPS/2001/pftaps20011225_wk52_r1.zip";
+    const xml = "PTGRXML/2002/pg020101.zip";
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: aps });
+    await hold({ storeDir, path: xml });
+    const odp = await fakeOdp(({ apiBase, signedBase }) => {
+      /** @type {(product: string, paths: string[]) => import("./helpers.mjs").FakeResponse} */
+      const listing = (product, paths) => ({
+        json: listingPage({
+          product,
+          files: paths.map((path) => listingFile({ apiBase, path, fileSize: ZIP.length })),
+        }),
+      });
+
+      return {
+        api: {
+          "/api/v1/datasets/products/PTGRAPS": listing("PTGRAPS", [aps, apsRevision]),
+          [LISTING]: listing("PTGRXML", [xml]),
+          [`${FILES}${apsRevision}`]: {
+            status: 302,
+            headers: { location: `${signedBase}/s/${apsRevision}` },
+          },
+        },
+        signed: { [`/s/${apsRevision}`]: { body: ZIP } },
+      };
+    });
+
+    const r = await run({
+      t,
+      odp,
+      storeDir,
+      range: { from: "2001-12-25", to: "2002-01-01" },
+      findRevisions: true,
+    });
+
+    assert.deepEqual(r.states, [
+      "pftaps20011225_wk52.zip held",
+      "pg020101.zip held",
+      "pftaps20011225_wk52_r1.zip downloaded",
+    ]);
+    assert.deepEqual(r.requests.slice(0, 4), [
+      "api /api/v1/datasets/products/PTGRAPS",
+      "api /api/v1/datasets/products/PTGRAPS",
+      `api ${LISTING}`,
+      `api ${LISTING}`,
+    ]);
+  });
+});
+
+describe("download: the notice about unknown revisions", () => {
+  const NEW = "PTGRXML/2026/ipg261110.zip";
+  const range = { from: "2026-11-10", to: "2026-11-10" };
+
+  test("no listing fetched: it names the product and the flag", async (t) => {
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: NEW });
+
+    const r = await run({ t, odp: await odpFor({}), storeDir, range });
+
+    assert.deepEqual(r.outcome, { complete: true });
+    assert.deepEqual(r.warnings, [
+      "ledger off; per-file download quota is not tracked",
+      "PTGRXML: revisions posted after the catalog snapshot (2026-11-08) weren't looked for; pass --find-revisions to fetch its listing",
+    ]);
+  });
+
+  test("listing fetched: no notice", async (t) => {
+    const storeDir = await tempDir();
+
+    const r = await run({ t, odp: await odpFor({ listed: [{ path: NEW }] }), storeDir, range });
+
+    assert.deepEqual(r.states, ["ipg261110.zip downloaded"]);
+    assert.deepEqual(r.warnings, ["ledger off; per-file download quota is not tracked"]);
   });
 });

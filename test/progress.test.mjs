@@ -817,3 +817,32 @@ describe("createReporter: copies between stores", () => {
     assert.equal(h.ticker.fn, null);
   });
 });
+
+describe("createReporter: revisions found", () => {
+  test("names one or several, and quiet drops the line", () => {
+    const { reporter, err } = harness();
+    reporter.progress({
+      type: "revisions-found",
+      product: "PTGRXML",
+      files: ["ipg261124_r1.zip"],
+    });
+    reporter.progress({
+      type: "revisions-found",
+      product: "PTGRXML",
+      files: ["ipg261124_r1.zip", "ipg261201_r1.zip"],
+    });
+
+    assert.equal(
+      err(),
+      "patent-fetch: PTGRXML listing: 1 revision newer than the catalog: ipg261124_r1.zip\npatent-fetch: PTGRXML listing: 2 revisions newer than the catalog: ipg261124_r1.zip, ipg261201_r1.zip\n",
+    );
+
+    const quiet = harness({ level: "quiet" });
+    quiet.reporter.progress({
+      type: "revisions-found",
+      product: "PTGRXML",
+      files: ["ipg261124_r1.zip"],
+    });
+    assert.equal(quiet.err(), "");
+  });
+});

@@ -338,6 +338,7 @@ describe("cli: download", () => {
       "--store-dir",
       "--staging-dir",
       "--check",
+      "--find-revisions",
       "--stall-timeout",
       "--no-ledger",
       "--allow-repeat",
@@ -382,6 +383,23 @@ describe("cli: download", () => {
         stderr: "patent-fetch: USPTO_API_KEY: not set; a download run needs the API key\n",
       },
     );
+  });
+
+  test("--check --find-revisions with no API key names USPTO_API_KEY and exits 1", async () => {
+    const dir = await tempDir();
+    const { code, stdout, stderr } = await cli(
+      "download",
+      "--year",
+      "2024",
+      "--check",
+      "--find-revisions",
+      "--store-dir",
+      dir,
+    );
+
+    assert.equal(code, 1);
+    assert.equal(stdout, "");
+    assert.match(stderr, /\npatent-fetch: USPTO_API_KEY: not set/);
   });
 
   test("a bad range is a usage error naming the flag", async () => {
