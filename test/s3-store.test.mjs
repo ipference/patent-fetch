@@ -543,6 +543,17 @@ describe("s3 store names", () => {
     });
   });
 
+  test("a listing that keeps failing names the folder", async () => {
+    const { bucket, store, sleeps } = open({ prefix: "/raw" });
+    s3.fail("GET", bucket, 500);
+
+    await assert.rejects(store.names?.(DIR) ?? Promise.resolve(), {
+      name: "StopError",
+      message: `s3://${bucket}/raw/uspto/ptgrxml/2024/: listing failed with HTTP 500; stopped the run`,
+    });
+    assert.deepEqual(sleeps, [5000, 30000]);
+  });
+
   test("an HTTP 500 is retried after 5s", async () => {
     const { bucket, store, sleeps, events } = open({ prefix: "/raw" });
     seed(bucket, [`raw/${DIR}/ipg240102.zip`]);

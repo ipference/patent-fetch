@@ -296,8 +296,9 @@ downloaded again.
 Prints one JSON line per file on stdout, ending with "at", the UTC time it resolved. Progress goes
 to stderr, ending with a summary and the run time: on a terminal, one live line for the download in
 flight; otherwise a line every 30 s. Exits 0 when every file is held, adopted, downloaded, or
-copied, and 2 otherwise. USPTO_API_KEY is needed only to fetch a file no store holds with a
-record, and for --find-revisions; without it, such a file is skipped (no-key).
+copied, and 2 otherwise. USPTO_API_KEY is needed only for a file that needs the ODP listing (in
+no store, or held with no record), and for --find-revisions; without it, such a file is skipped
+(no-key).
 
 Range:
   --type <type>               grant, application, or all for both (default: grant)

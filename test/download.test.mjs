@@ -49,6 +49,10 @@ const R0102 = "PTGRXML/2024/ipg240102_r1.zip";
 const NOTICE =
   "PTGRXML: revisions posted after the catalog snapshot (2026-11-08) weren't looked for; pass --find-revisions to fetch its listing";
 
+/** The same, for a run with no API key. */
+const NO_KEY_NOTICE =
+  "PTGRXML: revisions posted after the catalog snapshot (2026-11-08) weren't looked for; set USPTO_API_KEY and pass --find-revisions to fetch its listing";
+
 /** @param {string} path */
 const exists = (path) =>
   access(path).then(
@@ -1230,7 +1234,8 @@ describe("download with a store that has no local path", () => {
 });
 
 describe("download with no API key", () => {
-  const SKIPPED = "USPTO_API_KEY: not set; files no store holds were skipped";
+  const SKIPPED =
+    "USPTO_API_KEY: not set; files that need an ODP listing (in no store, or held with no record) were skipped";
   const LEDGER_OFF = "ledger off; per-file download quota is not tracked";
 
   test("a file no store holds is skipped, warned about once, with no request", async (t) => {
@@ -1240,7 +1245,7 @@ describe("download with no API key", () => {
 
     assert.deepEqual(r.outcome, { complete: false });
     assert.deepEqual(r.states, ["ipg240102.zip skipped no-key", "ipg240109.zip skipped no-key"]);
-    assert.deepEqual(r.warnings, [LEDGER_OFF, SKIPPED, NOTICE]);
+    assert.deepEqual(r.warnings, [LEDGER_OFF, SKIPPED, NO_KEY_NOTICE]);
     assert.deepEqual(r.requests, []);
   });
 
@@ -1262,7 +1267,7 @@ describe("download with no API key", () => {
 
     assert.deepEqual(r.outcome, { complete: true });
     assert.deepEqual(r.states, ["ipg240102.zip held", "ipg240109.zip copied"]);
-    assert.deepEqual(r.warnings, [LEDGER_OFF, NOTICE]);
+    assert.deepEqual(r.warnings, [LEDGER_OFF, NO_KEY_NOTICE]);
     assert.deepEqual(r.requests, []);
     assert.equal((await recordOf(storeDir, G0109)).path, G0109);
   });
@@ -1275,7 +1280,7 @@ describe("download with no API key", () => {
 
     assert.deepEqual(r.outcome, { complete: false });
     assert.deepEqual(r.states, ["ipg240102.zip skipped no-key"]);
-    assert.deepEqual(r.warnings, [LEDGER_OFF, SKIPPED, NOTICE]);
+    assert.deepEqual(r.warnings, [LEDGER_OFF, SKIPPED, NO_KEY_NOTICE]);
     assert.deepEqual(r.requests, []);
     assert.equal(await exists(join(storeDir, storeFile(G0102))), true);
     assert.equal(await exists(join(storeDir, `${storeFile(G0102)}.json`)), false);
@@ -1318,7 +1323,7 @@ describe("download --check", () => {
     assert.deepEqual(r.outcome, { complete: true });
     assert.deepEqual(r.states, ["ipg240102.zip held", "ipg240109.zip held"]);
     assert.deepEqual(r.requests, []);
-    assert.deepEqual(r.warnings, [NOTICE]);
+    assert.deepEqual(r.warnings, [NO_KEY_NOTICE]);
   });
 
   test("gaps: missing and adoptable, with the tree unchanged", async (t) => {
@@ -1364,8 +1369,8 @@ describe("download --check", () => {
     assert.deepEqual(r.outcome, { complete: false });
     assert.deepEqual(r.states, ["ipg240102.zip skipped no-key"]);
     assert.deepEqual(r.warnings, [
-      "USPTO_API_KEY: not set; files no store holds were skipped",
-      NOTICE,
+      "USPTO_API_KEY: not set; files that need an ODP listing (in no store, or held with no record) were skipped",
+      NO_KEY_NOTICE,
     ]);
     assert.deepEqual(r.requests, []);
   });
@@ -1989,7 +1994,7 @@ describe("download across stores", () => {
     assert.ok("err" in first.outcome);
     assert.equal(
       first.outcome.err.message,
-      `ipg240102.zip: copy to mem://b failed (HTTP 500); kept the file at ${join(stagingDir, "ipg240102.zip")} and stopped the run. The next run copies it with no download`,
+      `ipg240102.zip: copy to mem://b failed (HTTP 500); kept the file at ${join(stagingDir, "ipg240102.zip")} and stopped the run. The next run copies it with no download, with USPTO_API_KEY set to check it`,
     );
     assert.deepEqual(kept, ["ipg240102.zip", "ipg240102.zip.json"]);
     assert.deepEqual(second.states, ["ipg240102.zip copied"]);

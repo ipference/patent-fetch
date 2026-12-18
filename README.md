@@ -68,7 +68,7 @@ Downloads the files `list` prints for the same range into one or more stores, on
 Files already held are checked, not fetched. `--type all` covers grants, then applications. It
 needs a store: `--store <location>` (a directory, a `file:` URL, or `s3://<bucket>[/<prefix>]`,
 repeatable), `--store-dir <path>`, `PATENT_FETCH_STORES`, or `PATENT_FETCH_STORE_DIR`.
-`USPTO_API_KEY` is needed only to fetch a file no store holds.
+`USPTO_API_KEY` is needed only for a file in no store, or held with no record.
 
 ```sh
 export USPTO_API_KEY=...

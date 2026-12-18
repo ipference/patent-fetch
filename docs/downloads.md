@@ -211,6 +211,7 @@ patent-fetch download --year 2024 --store s3://patents/raw --staging-dir ~/pf-st
 - A run with no disk store needs `--staging-dir` or `PATENT_FETCH_STAGING_DIR`. A file that passed
   its checks is kept there as `<file>` and `<file>.json` until a store holds it, so a failed upload
   costs no second download. Keep the same staging directory across runs; the next run uploads it.
+  It checks that copy against the listing, so it needs `USPTO_API_KEY`.
 
 Every S3 request gets up to three tries, waiting 5s, then 30s (at most 35s added). It retries HTTP
 5xx and 429, a dropped connection, and a stall (`--stall-timeout`), and prints a yellow line such as

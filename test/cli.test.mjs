@@ -416,7 +416,7 @@ describe("cli: download", () => {
     ]);
     assert.match(
       stderr,
-      /^patent-fetch: USPTO_API_KEY: not set; files no store holds were skipped$/m,
+      /^patent-fetch: USPTO_API_KEY: not set; files that need an ODP listing \(in no store, or held with no record\) were skipped$/m,
     );
   });
 
@@ -654,7 +654,7 @@ describe("cli: download", () => {
     );
     assert.match(
       stderr,
-      /^patent-fetch: 2 files in range, 2024-01-02 to 2024-01-09\npatent-fetch: PTGRXML: revisions posted after .* weren't looked for; pass --find-revisions to fetch its listing\npatent-fetch: 2 held in \d+\.\ds\n$/,
+      /^patent-fetch: 2 files in range, 2024-01-02 to 2024-01-09\npatent-fetch: PTGRXML: revisions posted after .* weren't looked for; set USPTO_API_KEY and pass --find-revisions to fetch its listing\npatent-fetch: 2 held in \d+\.\ds\n$/,
     );
   });
 
@@ -675,7 +675,7 @@ describe("cli: download", () => {
     assert.equal(stdout.split("\n").length, 3);
     assert.match(
       stderr,
-      /^patent-fetch: PTGRXML: revisions posted after .* weren't looked for; pass --find-revisions to fetch its listing\npatent-fetch: 2 held in \d+\.\ds\n$/,
+      /^patent-fetch: PTGRXML: revisions posted after .* weren't looked for; set USPTO_API_KEY and pass --find-revisions to fetch its listing\npatent-fetch: 2 held in \d+\.\ds\n$/,
     );
   });
 
@@ -833,7 +833,7 @@ describe("cli: download", () => {
     ]);
     assert.match(
       stderr,
-      /^patent-fetch: USPTO_API_KEY: not set; files no store holds were skipped$/m,
+      /^patent-fetch: USPTO_API_KEY: not set; files that need an ODP listing \(in no store, or held with no record\) were skipped$/m,
     );
   });
 });
