@@ -7,17 +7,26 @@
 `patent-fetch download` SHALL take `list`'s range flags (`--type`, `--country`, `--year`, `--from`,
 `--to`) with the same defaults and usage errors, and SHALL process the same files `list` prints for
 them. Files SHALL start in that order, with no more in flight at once than the source's
-concurrency. For `uspto` that is one at a time.
+concurrency. For `uspto` that is one at a time. Any revisions found in a store or in a listing SHALL
+come after each type's files. `--type all` SHALL cover grants, then applications, in one run with
+one summary and one exit code.
 
 #### Scenario: One year of grants
 
-- **WHEN** the user runs `patent-fetch download --year 2024 --store-dir ./s`
+- **WHEN** the user runs `patent-fetch download --year 2024 --store-dir ./s` and neither the store nor
+  any listing it fetches has a revision the catalog lacks
 - **THEN** the run covers exactly the files `patent-fetch list --year 2024` prints, in that order
 
 #### Scenario: Bad range
 
 - **WHEN** the user runs `patent-fetch download --year 24 --store-dir ./s`
 - **THEN** stderr has an error starting `--year:`, nothing is requested, and the exit code is 1
+
+#### Scenario: Both types
+
+- **WHEN** the user runs `patent-fetch download --type all --year 2024 --store-dir ./s`
+- **THEN** the run covers the 2024 grant files, then the 2024 application files, and stderr ends
+  with one summary
 
 #### Scenario: Concurrency of three
 
