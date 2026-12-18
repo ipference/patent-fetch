@@ -2,7 +2,7 @@
 
 `patent-fetch download` fetches the files `patent-fetch list` prints for the same range into one or
 more stores, on disk or in an S3 bucket, one at a time. It also covers [newer revisions](#revisions)
-of them, on disk or in a listing it fetches. A file already held is checked, never fetched again. Run
+of them, in a store or in a listing it fetches. A file already held is checked, never fetched again. Run
 `patent-fetch download --help` for every flag.
 
 ```sh
@@ -15,19 +15,19 @@ patent-fetch download --year 2024 --store ~/patents --check   # report only: no 
 
 ODP sometimes posts a revision (`_r1`, `_r2`) of a week's file, at times years later. `list` and
 `download` know those in the built-in catalog. A run also processes newer revisions of the weeks in
-range, after the catalog's files:
+range, after each type's files:
 
-- **On disk:** any whose file or record is in the disk store, beside its original. They're checked,
-  adopted, and copied like any other file, with no request when held with a record.
+- **In a store:** any whose file or record is in any of the run's stores, beside its original. A run
+  lists each store's folders in range to find them. They're checked, adopted, and copied like any
+  other file, with no ODP request when held with a record.
 - **In a listing:** any in a product's listing, when the run fetches it, which it does when a file in
   range isn't held with a record. Stderr names them. If a run ends without confirming one is in every
   store, rerun its week with `--find-revisions`, as the last warning says.
 
 When every file is held, no listing is fetched, and a notice says later revisions weren't looked for,
 whatever the range. `--find-revisions` fetches the listing of every product in range anyway. It needs
-`USPTO_API_KEY`, and takes about 14 requests per product, which aren't downloads. A newer revision
-held only in S3 also needs it, since a run doesn't list the bucket. To check old weeks for late
-revisions without downloading:
+`USPTO_API_KEY`, and takes about 14 requests per product, which aren't downloads. To check old
+weeks for late revisions without downloading:
 
 ```sh
 patent-fetch download --year 2023 --store ~/patents --check --find-revisions
@@ -50,9 +50,11 @@ patent-fetch download --year 2023 --store ~/patents --check --find-revisions
 - `--staging-dir` sets where a download lands (default `PATENT_FETCH_STAGING_DIR`, else
   `<disk store>/.staging`). The `.part` file is checked there, then copied into the stores. A
   leftover `.part` is deleted before that file's next download, which starts from zero.
-- `USPTO_API_KEY` is the API key. It's read from the environment or the `--env` file, sent only to the API host,
-  and never sent to the signed download URL or printed. `--check` needs it only when a file in range
-  has no record, or with `--find-revisions`, and so needs a listing.
+- `USPTO_API_KEY` is the API key. It's read from the environment or the `--env` file, sent only to
+  the API host, and never sent to the signed download URL or printed. Only a file that needs a
+  listing needs it: one no store holds, or one held with no record. Without it, such a file is
+  `skipped` (`no-key`), the run goes on, and it exits 2. `--find-revisions` with no key is a usage
+  error.
 - `--env <path>` reads variables from a `.env` file. A non-empty process variable wins over the
   file. The file can't set `HOME` or `XDG_STATE_HOME`. Given twice, the last one wins.
 - `--source` (default `uspto`) is the path's first folder and picks the ledger's rules.
@@ -107,7 +109,7 @@ stderr (see [Progress](#progress)):
 | `adoptable`  | In the store with no record, and would be adopted (`--check` only).        |
 | `bad`        | Held, but failed a check. Left in place. See `reason` below.               |
 | `refused`    | The ledger refused the download. See `reason` below.                       |
-| `skipped`    | Not attempted: `no-space` or `unlisted`.                                   |
+| `skipped`    | Not attempted: `no-space`, `unlisted`, or `no-key`.                        |
 
 The run exits 0 only when every file is `held`, `adopted`, `downloaded`, or `copied` (only `held` with
 `--check`). A `bad`, `refused`, or `skipped` file lets the run continue and exits 2 at the end. A
@@ -140,6 +142,7 @@ times a file is fetched. See [ledger.md](ledger.md).
 | `bad`                                                                         | Left in place and never downloaded again automatically. Check `patent-fetch ledger status <product>/<file>` before deleting it, since a re-download spends quota. Reasons are below.                                                                                                                                                                                    |
 | `skipped`, `no-space`                                                         | Free up room in staging (and in the store, if it's on another filesystem), then rerun.                                                                                                                                                                                                                                                                                  |
 | `skipped`, `unlisted`                                                         | The catalog or your disk store has the file, but ODP's listing doesn't. Nothing to do in the tool.                                                                                                                                                                                                                                                                      |
+| `skipped`, `no-key`                                                           | The file needs ODP and `USPTO_API_KEY` isn't set. Set it and rerun, or let a run that has it fetch the file.                                                                                                                                                                                                                                                            |
 | `a file appeared at <path> during the download` (stops the run)               | Someone saved the file mid-run. It's kept and the download deleted. Rerun: it's adopted or flagged `bad` like any held file.                                                                                                                                                                                                                                            |
 | `a copy appeared at <store> <path> during the run` (stops the run)            | Another machine uploaded the file first. Your copy is kept where the message says. Rerun: the next run checks the other copy.                                                                                                                                                                                                                                           |
 | `copy to <store> failed` or `copy from <store> failed` (stops the run)        | A network error, HTTP error, or stall, after three tries. Your copy is kept where the message says, and no quota was spent. Rerun once the store is reachable.                                                                                                                                                                                                          |
@@ -186,11 +189,16 @@ and a download lands on disk before it's uploaded. A file is done only when ever
 ```sh
 # Upload everything already on disk. No ODP downloads: one HEAD and one PUT per file.
 patent-fetch download --store ~/patents --store s3://patents/raw
+# Catch a disk store up from the bucket, grants and applications. With no USPTO_API_KEY, nothing
+# goes to ODP: a file neither store holds is skipped (no-key), and the run exits 2.
+patent-fetch download --type all --store ~/patents --store s3://patents/raw
 # A small-disk runner with no disk store keeps one file at a time in staging.
 patent-fetch download --year 2024 --store s3://patents/raw --staging-dir ~/pf-staging
 ```
 
-- Each run sends one `HEAD` per file per S3 store, and a `PUT` and `HEAD` per upload. An upload never
+- Each run lists each S3 folder in range once, such as `raw/uspto/ptgrxml/2024/`, to find stored
+  [revisions](#revisions): one request per 1,000 keys, so about one per year folder. It sends one
+  `HEAD` per file per S3 store, and a `PUT` and `HEAD` per upload. An upload never
   replaces an object (`If-None-Match: *`). If one appears mid-run, such as from another machine, the
   run stops and the next run checks it.
 - An object uploaded outside the tool has no record and is flagged `bad` (`record`). Upload through
@@ -203,6 +211,7 @@ patent-fetch download --year 2024 --store s3://patents/raw --staging-dir ~/pf-st
 - A run with no disk store needs `--staging-dir` or `PATENT_FETCH_STAGING_DIR`. A file that passed
   its checks is kept there as `<file>` and `<file>.json` until a store holds it, so a failed upload
   costs no second download. Keep the same staging directory across runs; the next run uploads it.
+  It checks that copy against the listing, so it needs `USPTO_API_KEY`.
 
 Every S3 request gets up to three tries, waiting 5s, then 30s (at most 35s added). It retries HTTP
 5xx and 429, a dropped connection, and a stall (`--stall-timeout`), and prints a yellow line such as

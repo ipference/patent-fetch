@@ -19,6 +19,19 @@ const run = promisify(execFile);
 const cli = (...args) => cliWith({}, ...args);
 
 /**
+ * @param {string} stdout `download`'s
+ * @returns {Record<string, unknown>[]} its result lines, without `at`, which changes every run
+ */
+const resultsOf = (stdout) =>
+  stdout
+    .trimEnd()
+    .split("\n")
+    .map((line) => {
+      const { at: _at, ...rest } = JSON.parse(line);
+      return rest;
+    });
+
+/**
  * @param {string} text
  * @returns {Promise<string>} the path of a new `.env` file holding `text`
  */
@@ -84,7 +97,10 @@ describe("cli: help and usage", () => {
     for (const flag of ["--type", "--country", "--year", "--from", "--to"]) {
       assert.match(stdout, new RegExp(`^ {2}${flag} `, "m"));
     }
-    assert.match(stdout, /default: grant/);
+    assert.match(
+      stdout,
+      /^ {2}--type <type> +grant, application, or all for both \(default: grant\)$/m,
+    );
     assert.match(stdout, /default: US/);
     assert.deepEqual(descriptionColumns(stdout), [30]);
   });
@@ -349,6 +365,10 @@ describe("cli: download", () => {
     ]) {
       assert.match(stdout, new RegExp(`^ {2}${flag} `, "m"));
     }
+    assert.match(
+      stdout,
+      /^ {2}--type <type> +grant, application, or all for both \(default: grant\)$/m,
+    );
     assert.deepEqual(descriptionColumns(stdout), [30]);
   });
 
@@ -371,17 +391,32 @@ describe("cli: download", () => {
     );
   });
 
-  test("no API key is a usage error naming USPTO_API_KEY", async () => {
+  test("with no API key, a file no store holds is skipped and the run exits 2", async () => {
     const dir = await tempDir();
-    const { code, stdout, stderr } = await cli("download", "--year", "2024", "--store-dir", dir);
+    const { code, stdout, stderr } = await cli(
+      "download",
+      "--from",
+      "2024-01-02",
+      "--to",
+      "2024-01-02",
+      "--store-dir",
+      dir,
+    );
 
-    assert.deepEqual(
-      { code, stdout, stderr },
+    assert.equal(code, 2);
+    assert.deepEqual(resultsOf(stdout), [
       {
-        code: 1,
-        stdout: "",
-        stderr: "patent-fetch: USPTO_API_KEY: not set; a download run needs the API key\n",
+        date: "2024-01-02",
+        product: "PTGRXML",
+        file: "ipg240102.zip",
+        path: "uspto/ptgrxml/2024/ipg240102.zip",
+        state: "skipped",
+        reason: "no-key",
       },
+    ]);
+    assert.match(
+      stderr,
+      /^patent-fetch: USPTO_API_KEY: not set; files that need an ODP listing \(in no store, or held with no record\) were skipped$/m,
     );
   });
 
@@ -397,9 +432,14 @@ describe("cli: download", () => {
       dir,
     );
 
-    assert.equal(code, 1);
-    assert.equal(stdout, "");
-    assert.match(stderr, /\npatent-fetch: USPTO_API_KEY: not set/);
+    assert.deepEqual(
+      { code, stdout, stderr },
+      {
+        code: 1,
+        stdout: "",
+        stderr: "patent-fetch: USPTO_API_KEY: not set; --find-revisions needs the API key\n",
+      },
+    );
   });
 
   test("a bad range is a usage error naming the flag", async () => {
@@ -419,7 +459,7 @@ describe("cli: download", () => {
     );
   });
 
-  test("a bad --stall-timeout is a usage error naming the flag, before the key check", async () => {
+  test("a bad --stall-timeout is a usage error naming the flag", async () => {
     const dir = await tempDir();
     const results = [];
     for (const value of ["0s", "10", "25h"]) {
@@ -614,7 +654,7 @@ describe("cli: download", () => {
     );
     assert.match(
       stderr,
-      /^patent-fetch: 2 files in range, 2024-01-02 to 2024-01-09\npatent-fetch: PTGRXML: revisions posted after .* weren't looked for; pass --find-revisions to fetch its listing\npatent-fetch: 2 held in \d+\.\ds\n$/,
+      /^patent-fetch: 2 files in range, 2024-01-02 to 2024-01-09\npatent-fetch: PTGRXML: revisions posted after .* weren't looked for; set USPTO_API_KEY and pass --find-revisions to fetch its listing\npatent-fetch: 2 held in \d+\.\ds\n$/,
     );
   });
 
@@ -635,7 +675,7 @@ describe("cli: download", () => {
     assert.equal(stdout.split("\n").length, 3);
     assert.match(
       stderr,
-      /^patent-fetch: PTGRXML: revisions posted after .* weren't looked for; pass --find-revisions to fetch its listing\npatent-fetch: 2 held in \d+\.\ds\n$/,
+      /^patent-fetch: PTGRXML: revisions posted after .* weren't looked for; set USPTO_API_KEY and pass --find-revisions to fetch its listing\npatent-fetch: 2 held in \d+\.\ds\n$/,
     );
   });
 
@@ -767,7 +807,7 @@ describe("cli: download", () => {
     );
   });
 
-  test("--check with a missing file and no key is a usage error, before any request", async () => {
+  test("--check with a missing file and no key skips it and exits 2", async () => {
     const dir = await tempDir();
     const { code, stdout, stderr } = await cli(
       "download",
@@ -780,15 +820,20 @@ describe("cli: download", () => {
       "2024-01-02",
     );
 
-    assert.deepEqual(
-      { code, stdout, stderr },
+    assert.equal(code, 2);
+    assert.deepEqual(resultsOf(stdout), [
       {
-        code: 1,
-        stdout: "",
-        stderr:
-          "patent-fetch: 1 file in range, 2024-01-02 to 2024-01-02\n" +
-          "patent-fetch: USPTO_API_KEY: not set; the PTGRXML listing needs the API key\n",
+        date: "2024-01-02",
+        product: "PTGRXML",
+        file: "ipg240102.zip",
+        path: "uspto/ptgrxml/2024/ipg240102.zip",
+        state: "skipped",
+        reason: "no-key",
       },
+    ]);
+    assert.match(
+      stderr,
+      /^patent-fetch: USPTO_API_KEY: not set; files that need an ODP listing \(in no store, or held with no record\) were skipped$/m,
     );
   });
 });

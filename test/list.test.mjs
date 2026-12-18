@@ -25,6 +25,23 @@ describe("list: options", () => {
     assert.deepEqual(new Set(apps.map((r) => r.product)), new Set(["APPXML"]));
   });
 
+  test("all lists grants, then applications", () => {
+    const rows = run({ type: "all", year: "2024" }).rows;
+    const at = rows.findIndex((r) => r.type === "application");
+
+    assert.equal(rows.length, 113);
+    assert.equal(at, 55);
+    assert.deepEqual(
+      [rows[0], rows[at - 1], rows[at], rows.at(-1)].map((r) => [r?.date, r?.type, r?.file]),
+      [
+        ["2024-01-02", "grant", "ipg240102.zip"],
+        ["2024-12-31", "grant", "ipg241231.zip"],
+        ["2024-01-04", "application", "ipa240104.zip"],
+        ["2024-12-26", "application", "ipa241226.zip"],
+      ],
+    );
+  });
+
   test("country is case-insensitive and printed as US", () => {
     assert.deepEqual(
       new Set(run({ country: "us", year: "2024" }).rows.map((r) => r.country)),
@@ -34,7 +51,10 @@ describe("list: options", () => {
 
   test("usage errors", () => {
     for (const [opts, message] of /** @type {const} */ ([
-      [{ type: "design", year: "2024" }, /^--type: /],
+      [
+        { type: "design", year: "2024" },
+        /^--type: must be grant, application, or all, got "design"$/,
+      ],
       [{ country: "EP", year: "2024" }, /^--country: only US is supported/],
       [{ year: "2024", from: "2023" }, /^--year: /],
       [{ year: "2024", to: "2025" }, /^--year: /],

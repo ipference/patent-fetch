@@ -329,11 +329,26 @@ export const stuckCheck = (opts) => checkFull({ ...opts, openStream: stuckStream
  * @property {Record<string, string>} meta user metadata, names without `x-amz-meta-`
  */
 
-/** @typedef {{ method: string, key: string, headers: import("node:http").IncomingHttpHeaders }} FakeS3Request */
+/**
+ * @typedef {{
+ *   method: string,
+ *   key: string,
+ *   query: string,
+ *   headers: import("node:http").IncomingHttpHeaders,
+ * }} FakeS3Request `query` is the raw query string, without `?`
+ */
+
+/** @param {string} text */
+const xmlEscape = (text) =>
+  text.replace(
+    /[&<>"']/g,
+    (c) => `&${{ "&": "amp", "<": "lt", ">": "gt", '"': "quot", "'": "apos" }[c]};`,
+  );
 
 /**
  * A fake S3 on node:http with path-style URLs: `HEAD`, `GET`, and `PUT` with `If-None-Match: *`
- * (412 when the key exists) and user metadata. It checks every request's SigV4 signature against
+ * (412 when the key exists) and user metadata, and `ListObjectsV2` (`GET /<bucket>?list-type=2`)
+ * with `prefix`, `delimiter`, `max-keys`, and `continuation-token`. It checks every request's SigV4 signature against
  * the given keys by signing the same request again, and answers 403 when they differ. Objects are
  * keyed `<bucket>/<key>`. `fail` scripts a status for a method and key, and `stall` makes one
  * never finish: a `HEAD` or `PUT` never answers, and a `GET` sends half the body, then stops. `fail`
@@ -398,9 +413,9 @@ export const fakeS3 = async ({
 
   const server = createServer(async (req, res) => {
     const method = req.method ?? "GET";
-    const path = decodeURIComponent((req.url ?? "/").split("?")[0] ?? "/").slice(1);
-    const key = path;
-    requests.push({ method, key, headers: req.headers });
+    const [rawPath = "/", query = ""] = (req.url ?? "/").split("?");
+    const key = decodeURIComponent(rawPath).slice(1);
+    requests.push({ method, key, query, headers: req.headers });
 
     const chunks = [];
     for await (const chunk of req) {
@@ -446,9 +461,34 @@ export const fakeS3 = async ({
       return;
     }
 
-    // A bucket listing, as the store's bucket check sends it. A bucket exists unless scripted.
+    // A bucket listing. A bucket exists unless scripted. The continuation token is an offset.
     if (method === "GET" && !key.includes("/")) {
-      res.writeHead(200, { "content-type": "application/xml" }).end("<ListBucketResult/>");
+      const params = new URLSearchParams(query);
+      const prefix = params.get("prefix") ?? "";
+      const delimiter = params.get("delimiter") ?? "";
+      const maxKeys = Number(params.get("max-keys") ?? 1000);
+      const start = Number(params.get("continuation-token") ?? 0);
+      const all = [...objects.keys()]
+        .filter((k) => k.startsWith(`${key}/`))
+        .map((k) => k.slice(key.length + 1))
+        .filter((k) => k.startsWith(prefix))
+        .filter((k) => !delimiter || !k.slice(prefix.length).includes(delimiter))
+        .toSorted();
+      const page = all.slice(start, start + maxKeys);
+      const truncated = start + maxKeys < all.length;
+      const xml = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">',
+        `<Name>${key}</Name><Prefix>${xmlEscape(prefix)}</Prefix><KeyCount>${page.length}</KeyCount>`,
+        `<MaxKeys>${maxKeys}</MaxKeys><IsTruncated>${truncated}</IsTruncated>`,
+        ...page.map(
+          (k) =>
+            `<Contents><Key>${xmlEscape(k)}</Key><Size>${objects.get(`${key}/${k}`)?.body.length}</Size></Contents>`,
+        ),
+        truncated ? `<NextContinuationToken>${start + maxKeys}</NextContinuationToken>` : "",
+        "</ListBucketResult>",
+      ].join("");
+      res.writeHead(200, { "content-type": "application/xml" }).end(xml);
       return;
     }
 

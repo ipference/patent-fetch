@@ -49,6 +49,10 @@ const R0102 = "PTGRXML/2024/ipg240102_r1.zip";
 const NOTICE =
   "PTGRXML: revisions posted after the catalog snapshot (2026-11-08) weren't looked for; pass --find-revisions to fetch its listing";
 
+/** The same, for a run with no API key. */
+const NO_KEY_NOTICE =
+  "PTGRXML: revisions posted after the catalog snapshot (2026-11-08) weren't looked for; set USPTO_API_KEY and pass --find-revisions to fetch its listing";
+
 /** @param {string} path */
 const exists = (path) =>
   access(path).then(
@@ -83,6 +87,33 @@ const hold = async ({ storeDir, path, bytes = ZIP, record = true, lastmodified =
     });
   }
 };
+
+/** @param {Awaited<ReturnType<typeof fakeS3>>} s3 */
+const s3Env = (s3) => ({
+  PATENT_FETCH_S3_ENDPOINT: s3.endpoint,
+  PATENT_FETCH_S3_ACCESS_KEY_ID: s3.accessKeyId,
+  PATENT_FETCH_S3_SECRET_ACCESS_KEY: s3.secretAccessKey,
+});
+
+/**
+ * Put a file with its record in a fake S3 store.
+ *
+ * @param {{ s3: Awaited<ReturnType<typeof fakeS3>>, at: string, path: string }} opts `at` is the
+ *   store's `<bucket>/<prefix>`
+ */
+const holdS3 = ({ s3, at, path }) =>
+  s3.objects.set(`${at}/${storeFile(path)}`, {
+    body: ZIP,
+    meta: {
+      v: "1",
+      path,
+      filesize: String(ZIP.length),
+      sha256: ZIP_SHA,
+      lastmodified: MODIFIED,
+      verifiedat: "2026-01-01T00:00:00.000Z",
+      arrived: "manual",
+    },
+  });
 
 /**
  * A ledger with host `a`'s file holding `records`.
@@ -149,7 +180,7 @@ const odpFor = ({ listed = [], listing, api, signed = { body: ZIP } }) =>
  *   stores?: string[],
  *   stagingDir?: string,
  *   range?: { from: string, to: string },
- *   type?: "grant" | "application",
+ *   type?: "grant" | "application" | "all",
  *   today?: string,
  *   env?: Record<string, string>,
  *   check?: boolean,
@@ -871,15 +902,6 @@ describe("download, ledger off", () => {
       [],
     );
   });
-
-  test("the API key is required, before any request", async (t) => {
-    const r = await run({ t, odp: await odpFor({}), storeDir: await tempDir(), env: {} });
-
-    assert.ok("err" in r.outcome);
-    assert.equal(r.outcome.err.name, "UsageError");
-    assert.equal(r.outcome.err.message, "USPTO_API_KEY: not set; a download run needs the API key");
-    assert.deepEqual(r.requests, []);
-  });
 });
 
 describe("download, ledger on", () => {
@@ -1211,6 +1233,60 @@ describe("download with a store that has no local path", () => {
   });
 });
 
+describe("download with no API key", () => {
+  const SKIPPED =
+    "USPTO_API_KEY: not set; files that need an ODP listing (in no store, or held with no record) were skipped";
+  const LEDGER_OFF = "ledger off; per-file download quota is not tracked";
+
+  test("a file no store holds is skipped, warned about once, with no request", async (t) => {
+    const storeDir = await tempDir();
+
+    const r = await run({ t, odp: await odpFor({}), storeDir, range: TWO_WEEKS, env: {} });
+
+    assert.deepEqual(r.outcome, { complete: false });
+    assert.deepEqual(r.states, ["ipg240102.zip skipped no-key", "ipg240109.zip skipped no-key"]);
+    assert.deepEqual(r.warnings, [LEDGER_OFF, SKIPPED, NO_KEY_NOTICE]);
+    assert.deepEqual(r.requests, []);
+  });
+
+  test("every file held on disk or in S3: copied or held, with no request", async (t) => {
+    const s3 = await fakeS3();
+    t.after(s3.close);
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102 });
+    holdS3({ s3, at: "patents/raw", path: G0102 });
+    holdS3({ s3, at: "patents/raw", path: G0109 });
+
+    const r = await run({
+      t,
+      odp: await odpFor({}),
+      stores: [storeDir, "s3://patents/raw"],
+      range: TWO_WEEKS,
+      env: s3Env(s3),
+    });
+
+    assert.deepEqual(r.outcome, { complete: true });
+    assert.deepEqual(r.states, ["ipg240102.zip held", "ipg240109.zip copied"]);
+    assert.deepEqual(r.warnings, [LEDGER_OFF, NO_KEY_NOTICE]);
+    assert.deepEqual(r.requests, []);
+    assert.equal((await recordOf(storeDir, G0109)).path, G0109);
+  });
+
+  test("a file saved by hand is skipped and left with no record", async (t) => {
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102, record: false });
+
+    const r = await run({ t, odp: await odpFor({}), storeDir, env: {} });
+
+    assert.deepEqual(r.outcome, { complete: false });
+    assert.deepEqual(r.states, ["ipg240102.zip skipped no-key"]);
+    assert.deepEqual(r.warnings, [LEDGER_OFF, SKIPPED, NO_KEY_NOTICE]);
+    assert.deepEqual(r.requests, []);
+    assert.equal(await exists(join(storeDir, storeFile(G0102))), true);
+    assert.equal(await exists(join(storeDir, `${storeFile(G0102)}.json`)), false);
+  });
+});
+
 describe("download --check", () => {
   /**
    * Every file under `dir` with its bytes, for byte-for-byte comparisons.
@@ -1247,7 +1323,7 @@ describe("download --check", () => {
     assert.deepEqual(r.outcome, { complete: true });
     assert.deepEqual(r.states, ["ipg240102.zip held", "ipg240109.zip held"]);
     assert.deepEqual(r.requests, []);
-    assert.deepEqual(r.warnings, [NOTICE]);
+    assert.deepEqual(r.warnings, [NO_KEY_NOTICE]);
   });
 
   test("gaps: missing and adoptable, with the tree unchanged", async (t) => {
@@ -1284,18 +1360,18 @@ describe("download --check", () => {
     assert.deepEqual(r.states, ["ipg240102.zip missing"]);
   });
 
-  test("an unrecorded file with no API key is a usage error", async (t) => {
+  test("an unrecorded file with no API key is skipped, with no request", async (t) => {
     const storeDir = await tempDir();
     await hold({ storeDir, path: G0102, record: false });
 
     const r = await run({ t, odp: await odpFor({}), storeDir, check: true, env: {} });
 
-    assert.ok("err" in r.outcome);
-    assert.equal(r.outcome.err.name, "UsageError");
-    assert.equal(
-      r.outcome.err.message,
-      "USPTO_API_KEY: not set; the PTGRXML listing needs the API key",
-    );
+    assert.deepEqual(r.outcome, { complete: false });
+    assert.deepEqual(r.states, ["ipg240102.zip skipped no-key"]);
+    assert.deepEqual(r.warnings, [
+      "USPTO_API_KEY: not set; files that need an ODP listing (in no store, or held with no record) were skipped",
+      NO_KEY_NOTICE,
+    ]);
     assert.deepEqual(r.requests, []);
   });
 
@@ -1918,7 +1994,7 @@ describe("download across stores", () => {
     assert.ok("err" in first.outcome);
     assert.equal(
       first.outcome.err.message,
-      `ipg240102.zip: copy to mem://b failed (HTTP 500); kept the file at ${join(stagingDir, "ipg240102.zip")} and stopped the run. The next run copies it with no download`,
+      `ipg240102.zip: copy to mem://b failed (HTTP 500); kept the file at ${join(stagingDir, "ipg240102.zip")} and stopped the run. The next run copies it with no download, with USPTO_API_KEY set to check it`,
     );
     assert.deepEqual(kept, ["ipg240102.zip", "ipg240102.zip.json"]);
     assert.deepEqual(second.states, ["ipg240102.zip copied"]);
@@ -2335,15 +2411,73 @@ describe("download: revisions found in a listing", () => {
   });
 });
 
+describe("download --type all", () => {
+  const A0104 = "APPXML/2024/ipa240104.zip";
+  /** In the catalog. */
+  const A0104R1 = "APPXML/2024/ipa240104_r1.zip";
+  /** Not in the catalog. */
+  const A0104R2 = "APPXML/2024/ipa240104_r2.zip";
+  /** Grants' week 2024-01-02, applications' 2024-01-04. */
+  const RANGE = { from: "2024-01-02", to: "2024-01-04" };
+
+  test("each type's files come before its revisions, grants first", async (t) => {
+    const storeDir = await tempDir();
+    for (const path of [G0102, R0102, A0104, A0104R1, A0104R2]) {
+      await hold({ storeDir, path });
+    }
+
+    const r = await run({ t, odp: await odpFor({}), storeDir, type: "all", range: RANGE });
+
+    assert.deepEqual(r.outcome, { complete: true });
+    assert.deepEqual(r.states, [
+      "ipg240102.zip held",
+      "ipg240102_r1.zip held",
+      "ipa240104.zip held",
+      "ipa240104_r1.zip held",
+      "ipa240104_r2.zip held",
+    ]);
+    assert.deepEqual(r.requests, []);
+  });
+
+  test("an unconfirmed revision's advice names --type application only for applications", async (t) => {
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102, record: false });
+    await hold({ storeDir, path: A0104, record: false });
+    const odp = await fakeOdp(({ apiBase }) => ({
+      api: Object.fromEntries(
+        /** @type {const} */ ([
+          ["PTGRXML", [G0102, R0102]],
+          ["APPXML", [A0104, A0104R1, A0104R2]],
+        ]).map(([product, paths]) => [
+          `/api/v1/datasets/products/${product}`,
+          {
+            json: listingPage({
+              product,
+              files: paths.map((path) => listingFile({ apiBase, path, fileSize: ZIP.length })),
+            }),
+          },
+        ]),
+      ),
+    }));
+
+    const r = await run({ t, odp, storeDir, type: "all", range: RANGE, check: true });
+
+    assert.deepEqual(r.states, [
+      "ipg240102.zip adoptable",
+      "ipg240102_r1.zip missing",
+      "ipa240104.zip adoptable",
+      "ipa240104_r1.zip missing",
+      "ipa240104_r2.zip missing",
+    ]);
+    assert.deepEqual(r.warnings.slice(-2), [
+      "ipg240102_r1.zip: not confirmed in every store; to check, pass --find-revisions with a range that includes 2024-01-02",
+      "ipa240104_r2.zip: not confirmed in every store; to check, pass --type application --find-revisions with a range that includes 2024-01-04",
+    ]);
+  });
+});
+
 describe("download: revisions stored on disk", () => {
   const R2 = "PTGRXML/2024/ipg240102_r2.zip";
-
-  /** @param {Awaited<ReturnType<typeof fakeS3>>} s3 */
-  const s3Env = (s3) => ({
-    PATENT_FETCH_S3_ENDPOINT: s3.endpoint,
-    PATENT_FETCH_S3_ACCESS_KEY_ID: s3.accessKeyId,
-    PATENT_FETCH_S3_SECRET_ACCESS_KEY: s3.secretAccessKey,
-  });
 
   test("copied to a new S3 store with the catalog's files, with no ODP request", async (t) => {
     const s3 = await fakeS3();
@@ -2612,6 +2746,77 @@ describe("download: revisions stored on disk", () => {
   });
 });
 
+describe("download: revisions held only in S3", () => {
+  /** The disk store and S3 hold the week's file, and only S3 holds its revision. */
+  const setup = async (/** @type {import("node:test").TestContext} */ t) => {
+    const s3 = await fakeS3();
+    t.after(s3.close);
+    const storeDir = await tempDir();
+    await hold({ storeDir, path: G0102 });
+    holdS3({ s3, at: "patents/raw", path: G0102 });
+    holdS3({ s3, at: "patents/raw", path: R0102 });
+
+    return { s3, storeDir, stores: [storeDir, "s3://patents/raw"], env: s3Env(s3) };
+  };
+
+  /** @param {Awaited<ReturnType<typeof fakeS3>>} s3 */
+  const listings = (s3) =>
+    s3.requests.filter((q) => q.method === "GET" && q.key === "patents").map((q) => q.query);
+
+  test("pulled to disk and copied, with no key and no ODP request, listing the folder once", async (t) => {
+    const { s3, storeDir, stores, env } = await setup(t);
+
+    const r = await run({ t, odp: await odpFor({}), stores, env });
+
+    assert.deepEqual(r.outcome, { complete: true });
+    assert.deepEqual(r.states, ["ipg240102.zip held", "ipg240102_r1.zip copied"]);
+    assert.deepEqual(r.requests, []);
+    assert.equal((await recordOf(storeDir, R0102)).path, R0102);
+    assert.deepEqual(listings(s3), [
+      "delimiter=%2F&list-type=2&prefix=raw%2Fuspto%2Fptgrxml%2F2024%2F",
+      "list-type=2&max-keys=1",
+    ]);
+  });
+
+  test("--check reports it missing on disk", async (t) => {
+    const { storeDir, stores, env } = await setup(t);
+
+    const r = await run({ t, odp: await odpFor({}), stores, env, check: true });
+
+    assert.deepEqual(r.outcome, { complete: false });
+    assert.deepEqual(r.states, ["ipg240102.zip held", "ipg240102_r1.zip missing"]);
+    assert.deepEqual(r.requests, []);
+    assert.equal(await exists(join(storeDir, storeFile(R0102))), false);
+  });
+
+  test("an S3 key ending .json is another file, not a record", async (t) => {
+    const { s3, stores, env } = await setup(t);
+    s3.objects.delete(`patents/raw/${storeFile(R0102)}`);
+    s3.objects.set(`patents/raw/${storeFile(R0102)}.json`, { body: Buffer.from("{}"), meta: {} });
+
+    const r = await run({ t, odp: await odpFor({}), stores, env });
+
+    assert.deepEqual(r.outcome, { complete: true });
+    assert.deepEqual(r.states, ["ipg240102.zip held"]);
+    assert.deepEqual(r.requests, []);
+  });
+
+  test("a refused listing stops the run before any file", async (t) => {
+    const { s3, stores, env } = await setup(t);
+    s3.fail("GET", "patents", 403);
+
+    const r = await run({ t, odp: await odpFor({}), stores, env });
+
+    assert.ok("err" in r.outcome);
+    assert.equal(r.outcome.err.name, "StopError");
+    assert.equal(
+      r.outcome.err.message,
+      "s3://patents: listing the bucket was refused (HTTP 403); check the credentials, and that they may list the bucket; stopped the run",
+    );
+    assert.deepEqual(r.states, []);
+  });
+});
+
 describe("download --find-revisions", () => {
   test("a complete range with a late revision downloads it", async (t) => {
     const storeDir = await tempDir();
@@ -2649,7 +2854,7 @@ describe("download --find-revisions", () => {
     assert.deepEqual(r.requests, [`api ${LISTING}`, `api ${LISTING}`]);
   });
 
-  test("--check with no API key is a usage error, with nothing requested", async (t) => {
+  test("with no API key, it's a usage error, with nothing requested", async (t) => {
     const storeDir = await tempDir();
     await hold({ storeDir, path: G0102 });
 
@@ -2664,7 +2869,10 @@ describe("download --find-revisions", () => {
 
     assert.ok("err" in r.outcome);
     assert.equal(r.outcome.err.name, "UsageError");
-    assert.match(r.outcome.err.message, /^USPTO_API_KEY: not set/);
+    assert.equal(
+      r.outcome.err.message,
+      "USPTO_API_KEY: not set; --find-revisions needs the API key",
+    );
     assert.deepEqual(r.requests, []);
   });
 
@@ -2775,34 +2983,6 @@ describe("download: the notice about unknown revisions", () => {
 
     assert.deepEqual(r.states, ["ipg240102.zip held"]);
     assert.deepEqual(r.warnings, ["ledger off; per-file download quota is not tracked"]);
-  });
-
-  test("a revision held only in S3 gets no result line, only the notice", async (t) => {
-    const s3 = await fakeS3();
-    t.after(s3.close);
-    const storeDir = await tempDir();
-    await hold({ storeDir, path: G0102 });
-    await hold({ storeDir, path: R0102 });
-    const opts = {
-      t,
-      stores: [storeDir, "s3://raw"],
-      env: {
-        USPTO_API_KEY: KEY,
-        PATENT_FETCH_S3_ENDPOINT: s3.endpoint,
-        PATENT_FETCH_S3_ACCESS_KEY_ID: s3.accessKeyId,
-        PATENT_FETCH_S3_SECRET_ACCESS_KEY: s3.secretAccessKey,
-      },
-    };
-    await run({ ...opts, odp: await odpFor({}) });
-    await rm(join(storeDir, storeFile(R0102)));
-    await rm(join(storeDir, `${storeFile(R0102)}.json`));
-
-    const r = await run({ ...opts, odp: await odpFor({}) });
-
-    assert.equal(s3.objects.has(`raw/${storeFile(R0102)}`), true);
-    assert.deepEqual(r.states, ["ipg240102.zip held"]);
-    assert.equal(r.warnings.at(-1), NOTICE);
-    assert.deepEqual(r.requests, []);
   });
 
   test("listing fetched: no notice", async (t) => {

@@ -238,7 +238,7 @@ const COMMANDS = [
 List the weekly US full-text bulk files for a type and date range, as a JSON array.
 
 Options:
-  --type <grant|application>  File type (default: grant)
+  --type <type>               grant, application, or all for both (default: grant)
   --country <US>              Country; only US is supported (default: US)
   --year <YYYY>               One calendar year; use instead of --from/--to
   --from <date>               Range start: YYYY, YYYY-MM, or YYYY-MM-DD
@@ -288,7 +288,7 @@ Options:
     help: `Usage: patent-fetch download [options]
 
 Download the files "patent-fetch list" prints for the same range into each store, one at a time,
-then any newer revisions of them, on disk or in an ODP listing the run fetches. Files already held
+then any newer revisions of them, in a store or in an ODP listing the run fetches. Files already held
 are checked, not fetched. A held file with no record (such as one saved from the ODP website) is
 checked against ODP's listing and adopted. A bad or changed file is flagged and left alone, never
 downloaded again.
@@ -296,11 +296,12 @@ downloaded again.
 Prints one JSON line per file on stdout, ending with "at", the UTC time it resolved. Progress goes
 to stderr, ending with a summary and the run time: on a terminal, one live line for the download in
 flight; otherwise a line every 30 s. Exits 0 when every file is held, adopted, downloaded, or
-copied, and 2 otherwise. Needs USPTO_API_KEY, except with --check when every file in range has a
-record and --find-revisions isn't given.
+copied, and 2 otherwise. USPTO_API_KEY is needed only for a file that needs the ODP listing (in
+no store, or held with no record), and for --find-revisions; without it, such a file is skipped
+(no-key).
 
 Range:
-  --type <grant|application>  File type (default: grant)
+  --type <type>               grant, application, or all for both (default: grant)
   --country <US>              Country; only US is supported (default: US)
   --year <YYYY>               One calendar year; use instead of --from/--to
   --from <date>               Range start: YYYY, YYYY-MM, or YYYY-MM-DD

@@ -457,6 +457,151 @@ describe("s3 store get", () => {
   });
 });
 
+describe("s3 store names", () => {
+  const DIR = "uspto/ptgrxml/2024";
+
+  /**
+   * @param {string} bucket
+   * @param {string[]} keys
+   */
+  const seed = (bucket, keys) => {
+    for (const key of keys) {
+      s3.objects.set(`${bucket}/${key}`, { body: BODY, meta: {} });
+    }
+  };
+
+  /** @param {string} bucket */
+  const listings = (bucket) =>
+    s3.requests.filter((r) => r.method === "GET" && r.key === bucket).map((r) => r.query);
+
+  test("an empty folder has no names", async () => {
+    const { bucket, store } = open({ prefix: "/raw" });
+
+    assert.deepEqual(await store.names?.(DIR), []);
+    assert.deepEqual(listings(bucket), [
+      "delimiter=%2F&list-type=2&prefix=raw%2Fuspto%2Fptgrxml%2F2024%2F",
+    ]);
+  });
+
+  test("a folder of 1,500 keys is listed in two pages", async () => {
+    const { bucket, store } = open({ prefix: "/raw" });
+    const names = Array.from({ length: 1500 }, (_, i) => `f${String(i).padStart(4, "0")}.zip`);
+    seed(
+      bucket,
+      names.map((name) => `raw/${DIR}/${name}`),
+    );
+
+    const got = await store.names?.(DIR);
+
+    assert.equal(got?.length, 1500);
+    assert.equal(got?.[0], "f0000.zip");
+    assert.equal(got?.[1499], "f1499.zip");
+    assert.deepEqual(listings(bucket), [
+      "delimiter=%2F&list-type=2&prefix=raw%2Fuspto%2Fptgrxml%2F2024%2F",
+      "continuation-token=1000&delimiter=%2F&list-type=2&prefix=raw%2Fuspto%2Fptgrxml%2F2024%2F",
+    ]);
+  });
+
+  test("only keys directly under the folder are named", async () => {
+    const { bucket, store } = open({ prefix: "/raw" });
+    seed(bucket, [
+      `raw/${DIR}/ipg240102.zip`,
+      `raw/${DIR}/ipg240102_r1.zip`,
+      `raw/${DIR}/sub/ipg240109.zip`,
+      "raw/uspto/ptgrxml/20240/ipg240116.zip",
+      "raw/uspto/ptgrxml/2025/ipg250107.zip",
+      `${DIR}/ipg240123.zip`,
+    ]);
+
+    assert.deepEqual(await store.names?.(DIR), ["ipg240102.zip", "ipg240102_r1.zip"]);
+  });
+
+  test("an XML-escaped key is decoded", async () => {
+    const { bucket, store } = open();
+    seed(bucket, [`${DIR}/a&b<c>"d'.zip`]);
+
+    assert.deepEqual(await store.names?.(DIR), [`a&b<c>"d'.zip`]);
+  });
+
+  test("a refused listing stops the run", async () => {
+    const { bucket, store } = open();
+    s3.fail("GET", bucket, 403);
+
+    await assert.rejects(store.names?.(DIR) ?? Promise.resolve(), {
+      name: "StopError",
+      message: `s3://${bucket}: listing the bucket was refused (HTTP 403); check the credentials, and that they may list the bucket; stopped the run`,
+    });
+  });
+
+  test("a missing bucket stops the run", async () => {
+    const { bucket, store } = open();
+    s3.fail("GET", bucket, 404);
+
+    await assert.rejects(store.names?.(DIR) ?? Promise.resolve(), {
+      name: "StopError",
+      message: `s3://${bucket}: no such bucket (HTTP 404); stopped the run`,
+    });
+  });
+
+  test("a listing that keeps failing names the folder", async () => {
+    const { bucket, store, sleeps } = open({ prefix: "/raw" });
+    s3.fail("GET", bucket, 500);
+
+    await assert.rejects(store.names?.(DIR) ?? Promise.resolve(), {
+      name: "StopError",
+      message: `s3://${bucket}/raw/uspto/ptgrxml/2024/: listing failed with HTTP 500; stopped the run`,
+    });
+    assert.deepEqual(sleeps, [5000, 30000]);
+  });
+
+  test("a page that arrives slowly but steadily isn't a stall", async () => {
+    const xml = `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>raw/${DIR}/ipg240102.zip</Key></Contents></ListBucketResult>`;
+    const pieces = [xml.slice(0, 40), xml.slice(40, 80), xml.slice(80, 120), xml.slice(120)];
+    const store = create({
+      location: "s3://slow-bucket/raw",
+      env: ENV,
+      sleep: async () => {},
+      // Four pieces 40 ms apart: 120 ms in all, past the 80 ms stall limit, with no gap that long.
+      fetch: async () =>
+        new Response(
+          new ReadableStream({
+            async pull(controller) {
+              const piece = pieces.shift();
+              if (piece === undefined) {
+                controller.close();
+                return;
+              }
+
+              await new Promise((resolve) => setTimeout(resolve, 40));
+              controller.enqueue(new TextEncoder().encode(piece));
+            },
+          }),
+        ),
+    });
+
+    assert.deepEqual(await store.names?.(DIR, { stallMs: 80 }), ["ipg240102.zip"]);
+  });
+
+  test("an HTTP 500 is retried after 5s", async () => {
+    const { bucket, store, sleeps, events } = open({ prefix: "/raw" });
+    seed(bucket, [`raw/${DIR}/ipg240102.zip`]);
+    s3.fail("GET", bucket, 500, 1);
+
+    assert.deepEqual(await store.names?.(DIR), ["ipg240102.zip"]);
+    assert.equal(listings(bucket).length, 2);
+    assert.deepEqual(sleeps, [5000]);
+    assert.deepEqual(events, [
+      {
+        type: "store-retry",
+        location: `s3://${bucket}/raw`,
+        file: "raw/uspto/ptgrxml/2024/",
+        failure: "HTTP 500",
+        waitMs: 5000,
+      },
+    ]);
+  });
+});
+
 describe("s3 store retries", () => {
   /**
    * @param {string} bucket
