@@ -554,6 +554,34 @@ describe("s3 store names", () => {
     assert.deepEqual(sleeps, [5000, 30000]);
   });
 
+  test("a page that arrives slowly but steadily isn't a stall", async () => {
+    const xml = `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>raw/${DIR}/ipg240102.zip</Key></Contents></ListBucketResult>`;
+    const pieces = [xml.slice(0, 40), xml.slice(40, 80), xml.slice(80, 120), xml.slice(120)];
+    const store = create({
+      location: "s3://slow-bucket/raw",
+      env: ENV,
+      sleep: async () => {},
+      // Four pieces 40 ms apart: 120 ms in all, past the 80 ms stall limit, with no gap that long.
+      fetch: async () =>
+        new Response(
+          new ReadableStream({
+            async pull(controller) {
+              const piece = pieces.shift();
+              if (piece === undefined) {
+                controller.close();
+                return;
+              }
+
+              await new Promise((resolve) => setTimeout(resolve, 40));
+              controller.enqueue(new TextEncoder().encode(piece));
+            },
+          }),
+        ),
+    });
+
+    assert.deepEqual(await store.names?.(DIR, { stallMs: 80 }), ["ipg240102.zip"]);
+  });
+
   test("an HTTP 500 is retried after 5s", async () => {
     const { bucket, store, sleeps, events } = open({ prefix: "/raw" });
     seed(bucket, [`raw/${DIR}/ipg240102.zip`]);

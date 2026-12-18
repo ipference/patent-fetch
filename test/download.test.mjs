@@ -2789,6 +2789,18 @@ describe("download: revisions held only in S3", () => {
     assert.equal(await exists(join(storeDir, storeFile(R0102))), false);
   });
 
+  test("an S3 key ending .json is another file, not a record", async (t) => {
+    const { s3, stores, env } = await setup(t);
+    s3.objects.delete(`patents/raw/${storeFile(R0102)}`);
+    s3.objects.set(`patents/raw/${storeFile(R0102)}.json`, { body: Buffer.from("{}"), meta: {} });
+
+    const r = await run({ t, odp: await odpFor({}), stores, env });
+
+    assert.deepEqual(r.outcome, { complete: true });
+    assert.deepEqual(r.states, ["ipg240102.zip held"]);
+    assert.deepEqual(r.requests, []);
+  });
+
   test("a refused listing stops the run before any file", async (t) => {
     const { s3, stores, env } = await setup(t);
     s3.fail("GET", "patents", 403);
