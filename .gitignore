@@ -36,3 +36,6 @@ tmp-*
 
 # Deck
 docs/outline.md
+
+# Claude Code worktrees
+.claude/worktrees/
