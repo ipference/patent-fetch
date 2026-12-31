@@ -6,10 +6,9 @@
 
 `download`, `index`, `find`, and every `ledger` subcommand SHALL take `--env <path>`. The command
 SHALL read the file's `NAME=value` lines and use each variable the process environment doesn't set. A
-variable the process environment sets to a non-empty value SHALL keep its process value; an empty
-one counts as unset. The file SHALL NOT set `HOME` or `XDG_STATE_HOME`, which place machine state.
-When the flag is given more than once, the last SHALL be used. The tool SHALL read no file when the
-flag isn't given.
+non-empty process value SHALL win; an empty one counts as unset. The file SHALL NOT set `HOME` or
+`XDG_STATE_HOME`, which place machine state. When the flag is given more than once, the last SHALL be
+used. The tool SHALL read no file when the flag isn't given.
 
 #### Scenario: File fills in a setting
 

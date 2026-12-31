@@ -12,6 +12,8 @@ import { openStores, stagingDirFor, storeLocations } from "../lib/store/stores.m
 const fakeStore = ({ kind, location, local = false }) => ({
   kind,
   location,
+  readIndex: async () => null,
+  writeIndex: async () => {},
   probe: async () => ({
     present: false,
     size: null,

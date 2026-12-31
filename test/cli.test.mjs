@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -11,6 +12,7 @@ import { isTimestamp } from "../lib/dates.mjs";
 import { STYLE_TEXT_CHECKS_STREAM } from "../lib/progress.mjs";
 import { writeRecord } from "../lib/store/record.mjs";
 import { BIN, cliWith, put, tempDir } from "./helpers.mjs";
+import { ipgDoc, patentZip } from "./patent-zips.mjs";
 import { zipBytes } from "./zips.mjs";
 
 const run = promisify(execFile);
@@ -139,6 +141,17 @@ describe("cli: --env", () => {
     assert.equal(code, 1);
     assert.equal(stdout, "");
     assert.equal(stderr, "patent-fetch: Unknown option '--env'\n");
+  });
+
+  test("a missing file is a usage error on index and find", async () => {
+    const path = join(await tempDir(), "nope.env");
+    for (const args of [["index"], ["find", "11856757"]]) {
+      assert.deepEqual(
+        await cli(...args, "--env", path),
+        { code: 1, stdout: "", stderr: `patent-fetch: --env: can't read ${path} (ENOENT)\n` },
+        args.join(" "),
+      );
+    }
   });
 
   test("a missing file is a usage error on download and each ledger subcommand", async () => {
@@ -835,5 +848,187 @@ describe("cli: download", () => {
       stderr,
       /^patent-fetch: USPTO_API_KEY: not set; files that need an ODP listing \(in no store, or held with no record\) were skipped$/m,
     );
+  });
+});
+
+/** A disk store holding ipg240102.zip and its record, with documents 11856757 and 11856759. */
+const patentStore = async () => {
+  const root = await tempDir();
+  const file = join(root, "uspto/ptgrxml/2024/ipg240102.zip");
+  const bytes = await patentZip({
+    file: "ipg240102.zip",
+    docs: ["11856757", "11856759"].map(ipgDoc),
+  });
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  await mkdir(join(file, ".."), { recursive: true });
+  await writeFile(file, bytes);
+  await writeRecord({
+    path: `${file}.json`,
+    record: {
+      v: 1,
+      path: "PTGRXML/2024/ipg240102.zip",
+      filesize: bytes.length,
+      sha256,
+      lastmodified: "2024-01-02 00:15:04",
+      verifiedat: "2024-01-02T10:00:00.000Z",
+      arrived: "api",
+    },
+  });
+
+  return { root, sha256 };
+};
+
+describe("cli: index", () => {
+  test("--help lists its flags", async () => {
+    const { code, stdout, stderr } = await cli("index", "--help");
+
+    assert.equal(code, 0);
+    assert.equal(stderr, "");
+    assert.match(stdout, /^Usage: patent-fetch index \[options\]\n/);
+    for (const flag of ["--check", "--redo", "--store", "--staging-dir", "--env", "--timestamps"]) {
+      assert.match(stdout, new RegExp(`^ {2}${flag} `, "m"));
+    }
+    assert.deepEqual(descriptionColumns(stdout), [30]);
+    assert.match((await cli("--help")).stdout, /^ {2}index /m);
+  });
+
+  test("builds an index with no API key, then finds nothing new", async () => {
+    const { root } = await patentStore();
+
+    const built = await cli("index", "--store", root);
+
+    assert.equal(built.code, 0);
+    assert.deepEqual(resultsOf(built.stdout), [
+      { zip: "uspto/ptgrxml/2024/ipg240102.zip", store: root, state: "indexed", docs: 2 },
+    ]);
+    assert.equal(isTimestamp(JSON.parse(built.stdout).at), true);
+    assert.match(
+      built.stderr,
+      new RegExp(
+        `^patent-fetch: ${root}: 1 zip, 1 not indexed\npatent-fetch: 1 indexed in [\\d.]+s\n$`,
+      ),
+    );
+
+    const again = await cli("index", "--store", root);
+    assert.equal(again.code, 0);
+    assert.equal(again.stdout, "");
+    assert.match(again.stderr, /\npatent-fetch: 1 already indexed in [\d.]+s\n$/);
+  });
+
+  test("--check exits 2 when a zip isn't indexed", async () => {
+    const { root } = await patentStore();
+
+    const { code, stdout } = await cli("index", "--check", "--store", root);
+
+    assert.equal(code, 2);
+    assert.deepEqual(resultsOf(stdout), [
+      { zip: "uspto/ptgrxml/2024/ipg240102.zip", store: root, state: "unindexed" },
+    ]);
+  });
+
+  test("--check with --redo exits 1", async () => {
+    assert.deepEqual(await cli("index", "--check", "--redo", "--store", "x"), {
+      code: 1,
+      stdout: "",
+      stderr: "patent-fetch: --check: can't be used with --redo\n",
+    });
+  });
+
+  test("--timestamps stamps stderr, and --env names the store", async () => {
+    const { root } = await patentStore();
+    const env = await envFile(`PATENT_FETCH_STORE_DIR=${root}\n`);
+
+    const { code, stderr } = await cli("index", "--timestamps", "--env", env);
+
+    assert.equal(code, 0);
+    for (const line of stderr.trimEnd().split("\n")) {
+      assert.match(line, new RegExp(`^${STAMPED}`));
+    }
+  });
+});
+
+describe("cli: find", () => {
+  test("--help lists its flags", async () => {
+    const { code, stdout, stderr } = await cli("find", "--help");
+
+    assert.equal(code, 0);
+    assert.equal(stderr, "");
+    assert.match(stdout, /^Usage: patent-fetch find <number>\.\.\. \[options\]\n/);
+    for (const flag of ["--store", "--store-dir", "--env"]) {
+      assert.match(stdout, new RegExp(`^ {2}${flag} `, "m"));
+    }
+    assert.match((await cli("--help")).stdout, /^ {2}find /m);
+  });
+
+  test("prints one object per number", async () => {
+    const { root, sha256 } = await patentStore();
+    await cli("index", "--store", root);
+    const env = await envFile(`PATENT_FETCH_STORES=${root}\n`);
+
+    const one = await cli("find", "US 11856757 B2", "--env", env);
+
+    assert.equal(one.code, 0);
+    assert.equal(
+      one.stdout,
+      `[
+  {
+    "input": "US 11856757 B2",
+    "number": "11856757",
+    "type": "grant",
+    "status": "found",
+    "copies": [
+      {
+        "zip": "uspto/ptgrxml/2024/ipg240102.zip",
+        "date": "2024-01-02",
+        "revision": null,
+        "sha256": "${sha256}",
+        "stores": [
+          "${root}"
+        ]
+      }
+    ],
+    "absentFrom": []
+  }
+]
+`,
+    );
+    assert.equal(
+      one.stderr,
+      "patent-fetch: US 11856757 B2: the kind code B2 wasn't checked; the index doesn't hold them\n",
+    );
+
+    const two = await cli("find", "11856757", "11856758", "--store", root);
+    assert.equal(two.code, 2);
+    assert.deepEqual(
+      JSON.parse(two.stdout).map((/** @type {{ status: string }} */ r) => r.status),
+      ["found", "gap"],
+    );
+  });
+
+  test("no number is a usage error", async () => {
+    assert.deepEqual(await cli("find", "--store", "x"), {
+      code: 1,
+      stdout: "",
+      stderr: "patent-fetch: find: missing <number>\n",
+    });
+  });
+
+  test("a refused number exits 1 with nothing on stdout", async () => {
+    assert.deepEqual(await cli("find", "11856757", "14/123,456", "--store", "x"), {
+      code: 1,
+      stdout: "",
+      stderr:
+        'patent-fetch: find: "14/123,456" is an application serial number, which the bulk files aren\'t numbered by; use the grant or publication number\n',
+    });
+  });
+
+  test("a store with no index exits 2", async () => {
+    const root = await tempDir();
+
+    assert.deepEqual(await cli("find", "11856757", "--store", root), {
+      code: 2,
+      stdout: "",
+      stderr: `patent-fetch: no patent index in ${root}; run \`patent-fetch index\` to build one (a store with no weekly zips doesn't get one)\n`,
+    });
   });
 });

@@ -54,8 +54,8 @@ installed package's `package.json` (its `exports` allows it) with `import.meta.r
 `readFile`.
 
 It ships no `.d.ts`, and strict `tsc` rejects the import by default (TS7016). Setting
-`"maxNodeModuleJsDepth": 3` in `tsconfig.json` makes `tsc` read its JSDoc types. Tried with this
-repo's `tsc`: 3 works and 1 doesn't.
+`"maxNodeModuleJsDepth": 4` in `tsconfig.json` makes `tsc` read its JSDoc types. Tried with this
+repo's `tsc`: 4 works, 1 doesn't, and 3 fails now and then, depending on load order.
 
 - **Copying the number parsing:** five formats plus known faults in the source files, kept in step by
   hand. Rejected.
@@ -114,15 +114,20 @@ For each zip, oldest week first:
 
 1. Probe it in each store that needs it.
 2. Copy the entry when another store's index has it with the same sha256 and splitter version.
-3. Otherwise pick the first store with the same sha256. Use `local(rel)` when it has one, else `get`
-   it into staging as `<file>.index.part`, a name `download` never uses, and hash it against the
-   record. Staging must have room, by the existing `freeSpace`.
+3. Otherwise read the first store's copy with the same sha256, going on to the next store's when it
+   can't be read. Use `local(rel)` when the store has one, else `get` it into staging as
+   `<file>.<run id>.index.part`, a name no other run or `download` uses, and hash it against the
+   record. Staging must have room, by the existing `freeSpace`. Copies a killed run left there are
+   deleted once they're a day old.
 4. Build runs from the documents with `part: "patent"`: collect, sort, collapse.
 
-A pulled copy is hashed because the splitter doesn't check CRCs. A local file with a record is
-trusted, as `download` trusts a `held` file.
+Every copy, local or pulled, is hashed before it's read, because the splitter doesn't check CRCs. Of
+200 one-bit changes to a small zip, it missed 107, and 2 of those gave wrong numbers. `download`
+trusts a `held` file with less, but a wrong entry here would be copied to other stores. Hashing adds
+about 5% to a build.
 
-An error from the splitter or a hash mismatch fails the zip. A `StopError` from a store ends the run.
+An error from the splitter, a hash mismatch, or a disk store's error on that file fails the zip. A
+remote store's failure, or a staging directory that can't be used, ends the run.
 
 ### Numbers
 

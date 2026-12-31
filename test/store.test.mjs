@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import { create, hashFile, probe } from "../lib/store/disk.mjs";
-import { recordPath, storePath } from "../lib/store/layout.mjs";
+import { indexPath, recordPath, storePath } from "../lib/store/layout.mjs";
 import { readRecord, recordProblem, writeRecord } from "../lib/store/record.mjs";
 import { put, stuckStream, tempDir } from "./helpers.mjs";
 import { zipBytes } from "./zips.mjs";
@@ -40,6 +40,10 @@ describe("layout", () => {
     const path = storePath({ source: "uspto", path: "APPXML/2019/ipa190801_r1.zip" });
 
     assert.equal(path, "uspto/appxml/2019/ipa190801_r1.zip");
+  });
+
+  test("puts the index beside the product folders", () => {
+    assert.equal(indexPath({ source: "uspto" }), "uspto/index.jsonl.gz");
   });
 
   test("lowercases the source", () => {
@@ -338,5 +342,71 @@ describe("hashFile", () => {
     setTimeout(() => controller.abort(), 20);
 
     await assert.rejects(hash, { name: "AbortError" });
+  });
+});
+
+describe("disk store: the patent index", () => {
+  const OLD = Buffer.from("old index");
+
+  /** A store that already holds an index of `OLD`. */
+  const withIndex = async () => {
+    const root = await tempDir();
+    const store = create({ location: root });
+    await store.writeIndex({ source: "uspto", bytes: OLD, version: null });
+
+    return { root, store, dir: join(root, "uspto") };
+  };
+
+  test("a store with none reads as null", async () => {
+    const store = create({ location: await tempDir() });
+
+    assert.equal(await store.readIndex({ source: "uspto" }), null);
+  });
+
+  test("sits at <source>/index.jsonl.gz, with no record or temp file", async () => {
+    const { root, dir } = await withIndex();
+
+    assert.deepEqual(await readFile(join(root, "uspto/index.jsonl.gz")), OLD);
+    assert.deepEqual(await readdir(dir), ["index.jsonl.gz"]);
+  });
+
+  test("a refused write leaves the old index and no temp file", async () => {
+    const { store, dir } = await withIndex();
+
+    await assert.rejects(
+      store.writeIndex({ source: "uspto", bytes: Buffer.from("new"), version: "0".repeat(64) }),
+      { code: "ECHANGED", message: `${dir}/index.jsonl.gz: changed since it was read` },
+    );
+
+    assert.deepEqual(await readFile(join(dir, "index.jsonl.gz")), OLD);
+    assert.deepEqual(await readdir(dir), ["index.jsonl.gz"]);
+  });
+
+  test("a failed write stops the run and leaves the old index and no temp file", async (t) => {
+    const { store, dir } = await withIndex();
+    const version = (await store.readIndex({ source: "uspto" }))?.version ?? null;
+    await chmod(dir, 0o500);
+    t.after(() => chmod(dir, 0o700));
+
+    await assert.rejects(
+      store.writeIndex({ source: "uspto", bytes: Buffer.from("new"), version }),
+      {
+        name: "StopError",
+        message: `${dir}/index.jsonl.gz: can't write it (EACCES); stopped the run`,
+      },
+    );
+
+    assert.deepEqual(await readFile(join(dir, "index.jsonl.gz")), OLD);
+    assert.deepEqual(await readdir(dir), ["index.jsonl.gz"]);
+  });
+
+  test("an index that can't be read stops the run", async () => {
+    const root = await tempDir();
+    await mkdir(join(root, "uspto/index.jsonl.gz"), { recursive: true });
+
+    await assert.rejects(create({ location: root }).readIndex({ source: "uspto" }), {
+      name: "StopError",
+      message: `${root}/uspto/index.jsonl.gz: can't read it (EISDIR); stopped the run`,
+    });
   });
 });

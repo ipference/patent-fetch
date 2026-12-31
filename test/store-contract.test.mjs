@@ -95,6 +95,48 @@ const contract = ({ name, open, structure }) => {
       assert.equal((await store.probe({ source: "uspto", path: PATH })).present, true);
     });
 
+    test("an index is written, read back, and replaced", async () => {
+      const store = await open();
+      assert.equal(await store.readIndex({ source: "uspto" }), null);
+
+      await store.writeIndex({ source: "uspto", bytes: Buffer.from("one"), version: null });
+      const first = await store.readIndex({ source: "uspto" });
+      assert.deepEqual(first?.bytes, Buffer.from("one"));
+
+      await store.writeIndex({
+        source: "uspto",
+        bytes: Buffer.from("two"),
+        version: first?.version ?? null,
+      });
+      assert.deepEqual((await store.readIndex({ source: "uspto" }))?.bytes, Buffer.from("two"));
+    });
+
+    test("an index write with a stale version is refused", async () => {
+      const store = await open();
+      await store.writeIndex({ source: "uspto", bytes: Buffer.from("one"), version: null });
+      const stale = (await store.readIndex({ source: "uspto" }))?.version ?? null;
+      await store.writeIndex({ source: "uspto", bytes: Buffer.from("two"), version: stale });
+
+      for (const version of [stale, null]) {
+        await assert.rejects(
+          store.writeIndex({ source: "uspto", bytes: Buffer.from("three"), version }),
+          { code: "ECHANGED" },
+        );
+      }
+
+      assert.deepEqual((await store.readIndex({ source: "uspto" }))?.bytes, Buffer.from("two"));
+    });
+
+    test("an index write that expects one is refused when there's none", async () => {
+      const store = await open();
+
+      await assert.rejects(
+        store.writeIndex({ source: "uspto", bytes: Buffer.from("one"), version: '"gone"' }),
+        { code: "ECHANGED" },
+      );
+      assert.equal(await store.readIndex({ source: "uspto" }), null);
+    });
+
     test("probe of a missing file", async () => {
       const store = await open();
 

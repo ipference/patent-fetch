@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { REVISIONS, SNAPSHOT_DATE } from "../lib/catalog-data.mjs";
-import { catalogFiles, newRevisions } from "../lib/catalog.mjs";
+import { catalogFiles, newRevisions, parseName } from "../lib/catalog.mjs";
 import FIXTURE from "./fixtures/odp-listing.json" with { type: "json" };
 
 /** @param {string} path */
@@ -228,6 +228,46 @@ describe("newRevisions", () => {
         newRevisions({ type, from: "1976-01-01", to: FIXTURE.captureDate, product, names }),
         [],
       );
+    }
+  });
+});
+
+describe("parseName", () => {
+  test("each form gives its week", () => {
+    assert.deepEqual(
+      [
+        "pftaps19760106_wk01.zip",
+        "pg020101.zip",
+        "ipg240102.zip",
+        "pa010315.zip",
+        "ipa230713.zip",
+      ].map(parseName),
+      [
+        { date: "1976-01-06", revision: 0 },
+        { date: "2002-01-01", revision: 0 },
+        { date: "2024-01-02", revision: 0 },
+        { date: "2001-03-15", revision: 0 },
+        { date: "2023-07-13", revision: 0 },
+      ],
+    );
+  });
+
+  test("a revision's number, in the catalog or not", () => {
+    assert.deepEqual(parseName("ipa230727_r2.zip"), { date: "2023-07-27", revision: 2 });
+    assert.deepEqual(parseName("ipg261215_r10.zip"), { date: "2026-12-15", revision: 10 });
+    assert.deepEqual(parseName("pftaps19871027_wk43_r1.zip"), { date: "1987-10-27", revision: 1 });
+  });
+
+  test("anything else is null", () => {
+    for (const name of [
+      "ipg240102.zip.json",
+      "ipg240102.zip.part",
+      "notes.txt",
+      "ipg240102-errata.zip",
+      "ipg241399.zip",
+      "ipg230230.zip",
+    ]) {
+      assert.equal(parseName(name), null, name);
     }
   });
 });

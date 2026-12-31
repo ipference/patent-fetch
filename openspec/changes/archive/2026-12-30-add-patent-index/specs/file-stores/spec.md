@@ -55,7 +55,8 @@ it's replaced.
 ### Requirement: No overwrite in S3
 
 An upload of a bulk file SHALL NOT replace an existing object. If an object appears at the key
-between the probe and the upload, the run SHALL leave it, keep the file where it was, and stop, exit 2. The next run probes that object.
+between the probe and the upload, the run SHALL leave it, keep the file where it was, and stop,
+exit 2. The next run probes that object.
 
 #### Scenario: Another runner uploaded first
 
