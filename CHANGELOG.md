@@ -1,5 +1,11 @@
 # patent-fetch
 
+## 0.0.5
+
+### Patch Changes
+
+- [#25](https://github.com/ipference/patent-fetch/pull/25) [`39972cf`](https://github.com/ipference/patent-fetch/commit/39972cf6ff72ffca558d01a23d1063eac828418b) - New `index` and `find` commands. `patent-fetch index` keeps a small file in each store, `uspto/index.jsonl.gz`, saying which patent numbers each grant and application zip holds, and reads only the zips it lacks. `patent-fetch find <number>...` prints every stored zip that holds a grant or application publication number, best copy first. Neither contacts ODP or needs `USPTO_API_KEY`. This adds the first runtime dependency, `patent-splitter`, which only `index` loads.
+
 ## 0.0.4
 
 ### Patch Changes
