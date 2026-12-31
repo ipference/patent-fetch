@@ -35,8 +35,8 @@ Behavior changes go through OpenSpec: propose in `openspec/changes/`, implement,
 
 - Run the CLI as `npx openspec`. It's a pinned devDependency, not on `PATH`, even where a skill
   says plain `openspec`.
-- `.claude/skills/openspec-*` and `.claude/commands/opsx/` are generated. Don't hand-edit them;
-  regenerate with `npx openspec update`.
+- `.agents/skills/openspec*` are generated, and `.claude/skills/` links to them. Don't hand-edit
+  them; regenerate with `npx openspec update`.
 
 ## Code style
 

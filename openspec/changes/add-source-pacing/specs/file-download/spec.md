@@ -6,10 +6,9 @@
 
 `patent-fetch download` SHALL take `list`'s range flags (`--type`, `--country`, `--year`, `--from`,
 `--to`) with the same defaults and usage errors, and SHALL process the same files `list` prints for
-them. Files SHALL start in that order, with no more in flight at once than the source's
-concurrency. For `uspto` that is one at a time. Any revisions found in a store or in a listing SHALL
-come after each type's files. `--type all` SHALL cover grants, then applications, in one run with
-one summary and one exit code.
+them. Files SHALL start in that order, within the source's concurrency (one at a time for `uspto`).
+Any revisions found in a store or in a listing SHALL come after each type's files. `--type all`
+SHALL cover grants, then applications, in one run with one summary and one exit code.
 
 #### Scenario: One year of grants
 
@@ -70,49 +69,13 @@ listed sizes of downloads still in flight. If not, the file SHALL be reported `s
 - **WHEN** staging has 3 GiB free, a 2 GiB download is in flight, and the next file is 1 GiB
 - **THEN** the next file is reported `skipped` with reason `no-space`, and nothing is sent for it
 
-### Requirement: Per-file results
-
-Each file SHALL produce one JSON line on stdout when it's resolved, with `date`, `product`, `file`,
-`path` (relative to the store directory), `state`, and `reason` when there is one. `state` is one of
-`held`, `adopted`, `downloaded`, `copied`, `missing`, `adoptable`, `bad`, `refused`, or `skipped`. Lines come
-in the order files resolve, which can differ from `list` order when downloads overlap. A one-line
-summary of counts by state, ending with the run's total time, SHALL go to stderr, including when
-the run stops.
-
-#### Scenario: A downloaded file
-
-- **WHEN** `ipg240102.zip` is downloaded
-- **THEN** stdout gains
-  `{"date":"2024-01-02","product":"PTGRXML","file":"ipg240102.zip","path":"uspto/ptgrxml/2024/ipg240102.zip","state":"downloaded"}`
-
-#### Scenario: A copied file
-
-- **WHEN** `ipg240102.zip` is held on disk and uploaded to the run's S3 store
-- **THEN** its line has `state` `copied`
-
-#### Scenario: A refused file
-
-- **WHEN** the ledger refuses a file for `quota-cap`
-- **THEN** its line has `state` `refused` and `reason` `quota-cap`
-
-#### Scenario: Summary with time
-
-- **WHEN** a run downloads 2 files and holds 50, taking 4 minutes 12 seconds
-- **THEN** the last stderr line is `patent-fetch: 2 downloaded, 50 held in 4m12s`
-
-#### Scenario: Overlapping downloads finish out of order
-
-- **WHEN** two downloads overlap and the second file finishes first
-- **THEN** the second file's line comes before the first's
-
 ### Requirement: Run exit code
 
-A run SHALL exit 0 only when every file in range is `held`, `adopted`, `downloaded`, or `copied`. A file that
-is `bad`, `refused`, or `skipped` SHALL let the run continue and make it exit 2 at the end. A stop
-SHALL start no new file, let downloads in flight finish, and then exit 2, leaving files not started
-without a line. A ledger refusal that stops the run still gets its `refused` line; a failed download
-gets none, and its stop message names the file. A downloaded file whose copy to a store fails still
-gets its `downloaded` line before the stop.
+A run SHALL exit 0 only when every file in range is `held`, `adopted`, `downloaded`, or `copied`.
+A file that is `bad`, `refused`, or `skipped` SHALL let the run continue and make it exit 2 at the
+end. A stop SHALL exit 2, leaving files not started without a line. A ledger refusal that stops the
+run still gets its `refused` line; a failed download gets none, and its stop message names the file.
+A downloaded file whose copy to a store fails still gets its `downloaded` line before the stop.
 
 #### Scenario: All done
 
@@ -129,6 +92,22 @@ gets its `downloaded` line before the stop.
 - **WHEN** `ipg240102.zip` is downloaded and stored on disk, and its upload to the S3 store fails
 - **THEN** stdout has its `downloaded` line, stderr names the file and the S3 store, and the exit
   code is 2
+
+## ADDED Requirements
+
+### Requirement: Result line order
+
+Result lines SHALL come in the order files resolve, which can differ from `list` order when
+downloads overlap.
+
+#### Scenario: Overlapping downloads finish out of order
+
+- **WHEN** two downloads overlap and the second file finishes first
+- **THEN** the second file's line comes before the first's
+
+### Requirement: Stopping with downloads in flight
+
+A stop SHALL start no new file and SHALL let downloads in flight finish before the run exits.
 
 #### Scenario: Stop with another download in flight
 

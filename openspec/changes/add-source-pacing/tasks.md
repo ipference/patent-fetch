@@ -46,4 +46,4 @@
 - Parked until patent-fetch adds a second data source (none planned as of 2026-11-20). Build
   group 1 (pacing in the policy) with that source's change. Build the pool only if the source
   allows more than one download at a time.
-- Archive after review: `/opsx:archive`.
+- Archive after review: `/openspec-archive-change`.

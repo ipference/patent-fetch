@@ -19,3 +19,4 @@ rules:
   tasks:
     - Each task group ends with `npm run check` passing.
     - Tests use fixtures or simulated responses, never live ODP calls.
+skillsScope: project

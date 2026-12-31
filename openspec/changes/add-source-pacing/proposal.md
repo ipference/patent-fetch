@@ -47,8 +47,9 @@ None.
 
 ### Modified Capabilities
 
-- `file-download`: "Files a run covers", "Pacing", "Free space before a download", "Per-file
-  results", and "Run exit code" take their limits and order from the run's source.
+- `file-download`: "Files a run covers", "Pacing", "Free space before a download", and "Run exit
+  code" follow the run's source. New requirements cover the order of result lines and stopping with
+  downloads in flight.
 - `download-ledger`: a run may hold several attempts in flight, for different files, with whole
   records and no interleaved lines.
 
