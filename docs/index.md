@@ -21,6 +21,8 @@ the first run reads everything and later ones catch up. A local zip takes 0.2 to
   disk store first: `patent-fetch index --store ~/patents --store s3://patents/raw`.
 - **A bucket alone:** each new zip is pulled to `--staging-dir`, checked against its record's sha256,
   read, and deleted.
+- **A damaged copy:** when another store has the same zip, it's read there instead, and a warning
+  names the store with the damaged one.
 - **Stopping:** each index is saved every 50 zips and at the end. Ctrl-C finishes the zip being read,
   saves, and exits 2. A second Ctrl-C stops at once and loses what wasn't saved. Run it again to
   continue.
@@ -51,6 +53,8 @@ indexed, 2 when one isn't or the run stopped, and 1 for a usage error.
 
 A zip with no patent documents is indexed with `docs` 0, with a warning. No weekly file should be
 empty, so check it.
+
+Every zip is checked against its record's sha256 before it's read, and fails if it differs.
 
 A zip with no record, or a bad one, fails: run `patent-fetch download` to check and record it. An
 entry whose zip is gone from the store is removed, with a notice.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 
@@ -10,6 +11,7 @@ import { readZip, splitterVersion } from "../lib/patent-index/read-zip.mjs";
 import { holds, numberParts, toRuns } from "../lib/patent-index/runs.mjs";
 import { tempDir } from "./helpers.mjs";
 import { apsDoc, ipaDoc, ipgDoc, patentZip, sequenceDoc } from "./patent-zips.mjs";
+import { zipBytes } from "./zips.mjs";
 
 describe("toRuns", () => {
   test("collapses consecutive numbers by prefix", () => {
@@ -252,6 +254,43 @@ describe("readZip", () => {
     const path = await zipFile({ file: "ipg240102.zip", docs: [ipgDoc("11856757")], cut: 30 });
 
     await assert.rejects(readZip({ path }), { name: "ZipError" });
+  });
+
+  test("a document that takes many slow reads isn't a stall", async () => {
+    // Stored, not deflated, so it takes one read per MiB.
+    const data = ipgDoc("11856757").replace("</us-patent-grant>", `${"x".repeat(8 << 20)}\n$&`);
+    const bytes = await zipBytes({ entries: [{ name: "ipg240102.xml", data }] });
+    let reads = 0;
+
+    const contents = await readZip({
+      path: "ipg240102.zip",
+      stallMs: 500,
+      open: async () => ({
+        size: bytes.length,
+        read: async ({ start, end }) => {
+          reads += 1;
+          await delay(100);
+
+          return bytes.subarray(start, end);
+        },
+      }),
+    });
+
+    assert.deepEqual(contents, { docs: 1, runs: { "": [11856757] } });
+    assert.ok(reads > 8, `${reads} reads`);
+  });
+
+  test("a read that never answers is a stall", async () => {
+    const reading = readZip({
+      path: "ipg240102.zip",
+      stallMs: 20,
+      open: async () => ({ size: 1000, read: () => new Promise(() => {}) }),
+    });
+
+    await assert.rejects(reading, {
+      name: "StallError",
+      message: "reading the zip stalled, with no data read for 0.02s",
+    });
   });
 
   test("an aborted signal ends it", async () => {

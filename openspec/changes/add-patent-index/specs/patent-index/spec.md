@@ -78,7 +78,8 @@ prefix (`D`, `PP`, `RE`, `H`, `T`, or empty) to ascending runs, each a single in
 ### Requirement: Reading from another store
 
 With several stores, a zip that more than one needs SHALL be read once. It SHALL be read from the
-first store in the run, in order, whose record has the same sha256 as the store being indexed. When
+first store in the run, in order, whose record has the same sha256 as the store being indexed and
+whose copy can be read. When
 another store's index already has an entry with that path and sha256 from the current splitter
 version, the entry SHALL be copied and no zip read.
 
@@ -93,6 +94,12 @@ version, the entry SHALL be copied and no zip read.
 - **WHEN** the disk store's index lists `ipg240102.zip` and the bucket's doesn't, with the same
   sha256 in both records
 - **THEN** the bucket's index gets the same entry and no zip is read
+
+#### Scenario: One store's copy is damaged
+
+- **WHEN** both stores' records have the same sha256 and the first store's copy can't be read
+- **THEN** the zip is read from the second, both indexes list it, and a warning on stderr names the
+  store with the damaged copy
 
 #### Scenario: Different bytes
 
@@ -116,6 +123,16 @@ With no staging directory, a run that isn't `--check` SHALL exit 1 with an error
 - **WHEN** a pulled zip's sha256 differs from its record's
 - **THEN** the zip is reported `failed`, isn't indexed, and its staged copy is deleted
 
+#### Scenario: Two runs share a staging directory
+
+- **WHEN** two runs with the same staging directory pull the same zip at once
+- **THEN** both index it, and staging ends empty
+
+#### Scenario: Staging can't be used
+
+- **WHEN** the staging directory can't be made or written
+- **THEN** the run stops with one error naming it, no zip is reported `failed`, and the exit code is 2
+
 #### Scenario: No staging directory
 
 - **WHEN** the only store is a bucket and no staging directory is set
@@ -123,7 +140,8 @@ With no staging directory, a run that isn't `--check` SHALL exit 1 with an error
 
 ### Requirement: Zips that can't be indexed
 
-A zip that has no valid record, is damaged, or holds a document whose number can't be read SHALL be
+A zip SHALL be checked against its record's sha256 before it's read. One that has no valid record,
+doesn't match it, is damaged, or holds a document whose number can't be read SHALL be
 reported `failed` with the reason and left out of the index whole. The run SHALL go on with the
 rest and exit 2. The next run SHALL try it again.
 
@@ -131,6 +149,16 @@ rest and exit 2. The next run SHALL try it again.
 
 - **WHEN** `ipg240102.zip` is cut short and `ipg240109.zip` is good
 - **THEN** the first is reported `failed`, the second is indexed, and the exit code is 2
+
+#### Scenario: Disk copy doesn't match its record
+
+- **WHEN** a disk store's `ipg240102.zip` can be read but its sha256 isn't its record's
+- **THEN** it's reported `failed` with both values, and none of its numbers are in the index
+
+#### Scenario: Zip that can't be opened
+
+- **WHEN** a disk store's `ipg240102.zip` can't be opened, such as for its permissions
+- **THEN** it's reported `failed`, the other zips are indexed, and the exit code is 2
 
 #### Scenario: Unreadable number
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { access, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 
@@ -11,6 +11,7 @@ import { writeRecord } from "../lib/store/record.mjs";
 import { openStore } from "../lib/store/registry.mjs";
 import { fakeS3, fakeSignals, put, tempDir } from "./helpers.mjs";
 import { apsDoc, ipaDoc, ipgDoc, patentZip, sequenceDoc } from "./patent-zips.mjs";
+import { zipBytes } from "./zips.mjs";
 
 /** @typedef {import("../lib/actions/index-zips.mjs").IndexResult} IndexResult */
 /** @typedef {import("../lib/store/store.mjs").Store} Store */
@@ -50,6 +51,9 @@ const THREE = [...TWO, "PTGRXML/2024/ipg240116.zip"];
 
 /** @param {string} path */
 const fileOf = (path) => path.split("/").at(-1) ?? "";
+
+/** @param {string} name a staged copy's, whose id is different in every run */
+const withoutId = (name) => name.replace(/\.[0-9a-f]{8}(?=\.index\.part$)/, ".ID");
 
 /** @param {{ path: string, bytes: Buffer }} opts */
 const recordOf = ({ path, bytes }) => ({
@@ -141,7 +145,7 @@ const run = async (opts) => {
       warn: (message) => warnings.push(message),
       summary: (counts) => summaries.push(counts),
       read: (o) => {
-        reads.push(fileOf(o.path));
+        reads.push(withoutId(fileOf(o.path)));
 
         return read(o);
       },
@@ -419,6 +423,28 @@ describe("index: zips that can't be indexed", () => {
     assert.deepEqual(zipsOf(await diskIndex(root)), ["ipg240109.zip"]);
   });
 
+  test("a disk copy that reads fine but doesn't match its record fails", async () => {
+    const [good, bad] = await Promise.all(
+      ["11856757", "11856767"].map((number) =>
+        zipBytes({ entries: [{ name: "ipg240102.xml", data: ipgDoc(number) }] }),
+      ),
+    );
+    assert.ok(good && bad);
+    const record = recordOf({ path, bytes: good });
+    const root = await tempDir();
+    await onDisk({ root, path, bytes: bad, record });
+
+    const r = await run({ storeDir: root });
+
+    assert.equal(r.complete, false);
+    assert.equal(
+      r.results[0]?.detail,
+      `sha256 ${recordOf({ path, bytes: bad }).sha256}, record says ${record.sha256}`,
+    );
+    assert.deepEqual(r.reads, []);
+    assert.equal(await exists(join(root, INDEX)), false);
+  });
+
   test("an unreadable number leaves the whole zip out, and the next run tries it again", async () => {
     const root = await tempDir();
     const docs = ["11856757", "11856758", ""].map(ipgDoc);
@@ -430,6 +456,38 @@ describe("index: zips that can't be indexed", () => {
     assert.match(r.results[0]?.detail ?? "", /document 2 at offset \d+ has no id/);
     assert.equal(await exists(join(root, INDEX)), false);
     assert.deepEqual((await run({ storeDir: root })).reads, ["ipg240102.zip"]);
+  });
+
+  test(
+    "a zip that can't be opened is reported and the rest go on",
+    { skip: process.getuid?.() === 0 },
+    async () => {
+      const root = await diskWith(TWO);
+      await chmod(join(root, JAN_2), 0);
+
+      const r = await run({ storeDir: root });
+
+      assert.equal(r.error, null);
+      assert.equal(r.complete, false);
+      assert.deepEqual(r.results, [
+        { zip: JAN_2, store: root, state: "failed", detail: "can't read it (EACCES)" },
+        { zip: JAN_9, store: root, state: "indexed", docs: 2 },
+      ]);
+    },
+  );
+
+  test("so is one that isn't a file", async () => {
+    const root = await diskWith(["PTGRXML/2024/ipg240109.zip"]);
+    await mkdir(join(root, JAN_2));
+
+    const r = await run({ storeDir: root });
+
+    assert.equal(r.error, null);
+    assert.deepEqual(r.states, [
+      ["ipg240102.zip", "failed"],
+      ["ipg240109.zip", "indexed"],
+    ]);
+    assert.match(r.results[0]?.detail ?? "", /not a regular file; move it aside, then run again$/);
   });
 
   test("a zip with no record, or a bad one, says to run download", async () => {
@@ -452,6 +510,75 @@ describe("index: zips that can't be indexed", () => {
       (await run({ storeDir: root })).results[0]?.detail,
       "no valid record (invalid JSON); run `patent-fetch download` to check and record it",
     );
+  });
+});
+
+describe("index: a damaged copy in one of several stores", () => {
+  const path = "PTGRXML/2024/ipg240102.zip";
+
+  /** @returns {Promise<{ good: Buffer, bad: Buffer }>} the same size, and `bad` can't be inflated */
+  const copies = async () => {
+    const good = await zipOf(path);
+    const bad = Buffer.from(good);
+    bad.fill(0xff, 60, 90);
+
+    return { good, bad };
+  };
+
+  test("the other store's copy is read, with a warning", async () => {
+    const { good, bad } = await copies();
+    const root = await tempDir();
+    const bucket = newBucket();
+    await onDisk({ root, path, bytes: bad, record: recordOf({ path, bytes: good }) });
+    inBucket({ bucket, path, bytes: good });
+
+    const r = await run({ stores: [root, `s3://${bucket}`] });
+
+    assert.equal(r.error, null);
+    assert.equal(r.complete, true);
+    assert.deepEqual(r.reads, ["ipg240102.zip.ID.index.part"]);
+    assert.deepEqual(r.results, [
+      { zip: JAN_2, store: root, state: "indexed", docs: 3 },
+      { zip: JAN_2, store: `s3://${bucket}`, state: "indexed", docs: 3 },
+    ]);
+    assert.deepEqual(r.warnings, [
+      `${JAN_2}: the copy in ${root} can't be read (sha256 ${recordOf({ path, bytes: bad }).sha256}, record says ${recordOf({ path, bytes: good }).sha256}); read the one in s3://${bucket} instead`,
+    ]);
+  });
+
+  test("a good copy later in the order works for a bucket too", async () => {
+    const { good, bad } = await copies();
+    const root = await tempDir();
+    const bucket = newBucket();
+    await onDisk({ root, path, bytes: good });
+    inBucket({ bucket, path, bytes: bad, record: recordOf({ path, bytes: good }) });
+
+    const r = await run({ stores: [`s3://${bucket}`, root] });
+
+    assert.equal(r.complete, true);
+    assert.deepEqual(r.reads, ["ipg240102.zip"]);
+    assert.equal(r.warnings.length, 1);
+  });
+
+  test("with no good copy it fails for both, naming both", async () => {
+    const { good, bad } = await copies();
+    const root = await tempDir();
+    const bucket = newBucket();
+    const record = recordOf({ path, bytes: good });
+    await onDisk({ root, path, bytes: bad, record });
+    inBucket({ bucket, path, bytes: bad, record });
+
+    const r = await run({ stores: [root, `s3://${bucket}`] });
+
+    assert.equal(r.complete, false);
+    const mismatch = `sha256 ${recordOf({ path, bytes: bad }).sha256}, record says ${record.sha256}`;
+    const detail = `${root}: ${mismatch}; s3://${bucket}: copied ${mismatch}`;
+    assert.deepEqual(r.results, [
+      { zip: JAN_2, store: root, state: "failed", detail },
+      { zip: JAN_2, store: `s3://${bucket}`, state: "failed", detail },
+    ]);
+    assert.deepEqual(r.reads, []);
+    assert.deepEqual(r.warnings, []);
   });
 });
 
@@ -519,7 +646,7 @@ describe("index: several stores", () => {
 
     const r = await run({ stores: [root, `s3://${bucket}`] });
 
-    assert.deepEqual(r.reads, ["ipg240102.zip", "ipg240102.zip.index.part"]);
+    assert.deepEqual(r.reads, ["ipg240102.zip", "ipg240102.zip.ID.index.part"]);
     assert.equal((await diskIndex(root))[0]?.docs, 3);
     assert.equal((await bucketIndex(bucket))[0]?.docs, 1);
   });
@@ -536,14 +663,14 @@ describe("index: pulling from a bucket", () => {
       stores: [`s3://${bucket}`],
       stagingDir,
       read: async (opts) => {
-        staged.push(await readdir(stagingDir));
+        staged.push((await readdir(stagingDir)).map(withoutId));
 
         return readZip(opts);
       },
     });
 
     assert.equal(r.complete, true);
-    assert.deepEqual(staged, [["ipg240102.zip.index.part"], ["ipg240109.zip.index.part"]]);
+    assert.deepEqual(staged, [["ipg240102.zip.ID.index.part"], ["ipg240109.zip.ID.index.part"]]);
     assert.deepEqual(await readdir(stagingDir), []);
     assert.deepEqual(zipsOf(await bucketIndex(bucket)), ["ipg240102.zip", "ipg240109.zip"]);
   });
@@ -568,15 +695,65 @@ describe("index: pulling from a bucket", () => {
     assert.equal(s3.objects.has(`${bucket}/${INDEX}`), false);
   });
 
-  test("a leftover from a killed run is replaced", async () => {
+  test("a killed run's leftover is deleted once it's a day old", async () => {
     const bucket = await bucketWith(["PTGRXML/2024/ipg240102.zip"]);
     const stagingDir = await tempDir();
-    await writeFile(join(stagingDir, "ipg240102.zip.index.part"), "half");
+    const old = join(stagingDir, "ipg240109.zip.00000001.index.part");
+    const recent = "ipg240109.zip.00000002.index.part";
+    const downloads = join(stagingDir, "ipg240109.zip.part");
+    const dayAgo = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    for (const path of [old, downloads]) {
+      await writeFile(path, "half");
+      await utimes(path, dayAgo, dayAgo);
+    }
+    await writeFile(join(stagingDir, recent), "half");
 
     const r = await run({ stores: [`s3://${bucket}`], stagingDir });
 
     assert.equal(r.complete, true);
+    assert.deepEqual((await readdir(stagingDir)).toSorted(), [recent, "ipg240109.zip.part"]);
+  });
+
+  test("two runs can share a staging directory", async () => {
+    const bucket = await bucketWith(TWO);
+    const stagingDir = await tempDir();
+    const go = () => run({ stores: [`s3://${bucket}`], stagingDir });
+
+    const runs = await Promise.all([go(), go()]);
+
+    assert.deepEqual(
+      runs.map((r) => [r.error, r.complete]),
+      [
+        [null, true],
+        [null, true],
+      ],
+    );
+    assert.deepEqual(zipsOf(await bucketIndex(bucket)), ["ipg240102.zip", "ipg240109.zip"]);
     assert.deepEqual(await readdir(stagingDir), []);
+  });
+
+  test("a staging directory that can't be made stops the run, naming it", async () => {
+    const bucket = await bucketWith(TWO);
+    const stagingDir = join(await tempDir(), "file");
+    await writeFile(stagingDir, "");
+
+    const r = await run({ stores: [`s3://${bucket}`], stagingDir });
+
+    assert.equal(r.error?.name, "StopError");
+    assert.equal(r.error?.message, `staging ${stagingDir}: can't use it (EEXIST); stopped the run`);
+    assert.deepEqual(r.results, []);
+  });
+
+  test("so does one that can't be written", { skip: process.getuid?.() === 0 }, async () => {
+    const bucket = await bucketWith(TWO);
+    const stagingDir = await tempDir();
+    await chmod(stagingDir, 0o500);
+
+    const r = await run({ stores: [`s3://${bucket}`], stagingDir });
+
+    assert.equal(r.error?.name, "StopError");
+    assert.equal(r.error?.message, `staging ${stagingDir}: can't use it (EACCES); stopped the run`);
+    assert.deepEqual(r.results, []);
   });
 
   test("a staging disk with no room fails the zip, with no pull", async () => {
@@ -653,7 +830,7 @@ describe("index: runs at the same time", () => {
 
     assert.equal(r.complete, true);
     assert.deepEqual(zipsOf(await bucketIndex(bucket)), ["ipg240102.zip", "ipg240109.zip"]);
-    assert.deepEqual(r.reads, ["ipg240102.zip.index.part"]);
+    assert.deepEqual(r.reads, ["ipg240102.zip.ID.index.part"]);
   });
 
   test("a write whose answer was lost isn't written twice", async () => {
