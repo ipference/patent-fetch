@@ -346,8 +346,15 @@ const xmlEscape = (text) =>
   );
 
 /**
+ * @param {Buffer} body
+ * @returns {string} the fake S3's `ETag`: the md5, quoted
+ */
+const etagOf = (body) => `"${createHash("md5").update(body).digest("hex")}"`;
+
+/**
  * A fake S3 on node:http with path-style URLs: `HEAD`, `GET`, and `PUT` with `If-None-Match: *`
- * (412 when the key exists) and user metadata, and `ListObjectsV2` (`GET /<bucket>?list-type=2`)
+ * (412 when the key exists), `If-Match` (412 when the quoted `ETag` differs or the key is gone), and
+ * user metadata, and `ListObjectsV2` (`GET /<bucket>?list-type=2`)
  * with `prefix`, `delimiter`, `max-keys`, and `continuation-token`. It checks every request's SigV4 signature against
  * the given keys by signing the same request again, and answers 403 when they differ. Objects are
  * keyed `<bucket>/<key>`. `fail` scripts a status for a method and key, and `stall` makes one
@@ -498,6 +505,11 @@ export const fakeS3 = async ({
         res.writeHead(412).end("PreconditionFailed");
         return;
       }
+      const match = req.headers["if-match"];
+      if (match !== undefined && (!found || match !== etagOf(found.body))) {
+        res.writeHead(412).end("PreconditionFailed");
+        return;
+      }
       if (Number(req.headers["content-length"]) !== body.length) {
         res.writeHead(400).end("IncompleteBody");
         return;
@@ -533,7 +545,7 @@ export const fakeS3 = async ({
     /** @type {Record<string, string>} */
     const headers = {
       "content-length": String(found.body.length),
-      etag: `"${createHash("md5").update(found.body).digest("hex")}"`,
+      etag: etagOf(found.body),
     };
     for (const [name, value] of Object.entries(found.meta)) {
       headers[`x-amz-meta-${name}`] = value;

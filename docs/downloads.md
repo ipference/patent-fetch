@@ -40,6 +40,7 @@ patent-fetch download --year 2023 --store ~/patents --check --find-revisions
 <store>/uspto/ptgrxml/2024/ipg240102.zip
 <store>/uspto/ptgrxml/2024/ipg240102.zip.json   # its record
 <store>/.staging/ipg240102.zip.part             # while downloading
+<store>/uspto/index.jsonl.gz                    # the patent index, if "patent-fetch index" ran
 ```
 
 - `--store <location>` sets a store: a directory path, a `file:` URL such as

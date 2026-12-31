@@ -48,6 +48,9 @@
     "release:version": "changeset version && npm install --package-lock-only --ignore-scripts",
     "test": "node --test test/*.test.mjs"
   },
+  "dependencies": {
+    "patent-splitter": "^0.0.5"
+  },
   "devDependencies": {
     "@changesets/changelog-github": "^2.0.1",
     "@changesets/cli": "^3.2.0",

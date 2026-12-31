@@ -6,6 +6,7 @@
     "noUncheckedIndexedAccess": true,
     "resolveJsonModule": true,
     "lib": ["ESNext"],
+    "maxNodeModuleJsDepth": 4,
     "module": "NodeNext",
     "moduleResolution": "nodenext",
     "skipLibCheck": true,

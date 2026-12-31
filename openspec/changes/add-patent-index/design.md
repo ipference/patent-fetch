@@ -54,8 +54,8 @@ installed package's `package.json` (its `exports` allows it) with `import.meta.r
 `readFile`.
 
 It ships no `.d.ts`, and strict `tsc` rejects the import by default (TS7016). Setting
-`"maxNodeModuleJsDepth": 3` in `tsconfig.json` makes `tsc` read its JSDoc types. Tried with this
-repo's `tsc`: 3 works and 1 doesn't.
+`"maxNodeModuleJsDepth": 4` in `tsconfig.json` makes `tsc` read its JSDoc types. Tried with this
+repo's `tsc`: 4 works, 1 doesn't, and 3 fails now and then, depending on load order.
 
 - **Copying the number parsing:** five formats plus known faults in the source files, kept in step by
   hand. Rejected.

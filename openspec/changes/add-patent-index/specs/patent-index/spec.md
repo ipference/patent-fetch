@@ -70,6 +70,11 @@ prefix (`D`, `PP`, `RE`, `H`, `T`, or empty) to ascending runs, each a single in
 - **WHEN** a zip holds a patent and that patent's sequence listing as a separate document
 - **THEN** the number is indexed once and `docs` counts one
 
+#### Scenario: No patent documents
+
+- **WHEN** a zip is read and holds no patent documents
+- **THEN** it's indexed with `docs` 0, and a warning on stderr names it
+
 ### Requirement: Reading from another store
 
 With several stores, a zip that more than one needs SHALL be read once. It SHALL be read from the

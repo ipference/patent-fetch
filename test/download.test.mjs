@@ -1188,6 +1188,8 @@ describe("download with a store that has no local path", () => {
   const remote = {
     kind: "remote",
     location: "remote://bucket",
+    readIndex: async () => null,
+    writeIndex: async () => {},
     probe: async () => ({
       present: false,
       size: null,
@@ -1537,6 +1539,8 @@ describe("download across stores", () => {
     const store = {
       kind: "mem",
       location: "mem://b",
+      readIndex: async () => null,
+      writeIndex: async () => {},
       probe: async ({ source, path }) => {
         const object = objects.get(`${source}/${path.toLowerCase()}`);
         if (!object) {
@@ -2167,6 +2171,8 @@ describe("download with a remote store that fails", () => {
         ? {
             kind: "mem",
             location: "mem://b",
+            readIndex: async () => null,
+            writeIndex: async () => {},
             probe: async () => {
               throw new TypeError("fetch failed");
             },

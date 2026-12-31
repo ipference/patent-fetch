@@ -15,6 +15,8 @@ import {
   ledgerUnlock,
 } from "../lib/actions/ledger.mjs";
 import { download, summarize } from "../lib/actions/download.mjs";
+import { find } from "../lib/actions/find.mjs";
+import { indexZips } from "../lib/actions/index-zips.mjs";
 import { list } from "../lib/actions/list.mjs";
 import { nowUtc, todayUtc } from "../lib/dates.mjs";
 import { loadEnv } from "../lib/env-file.mjs";
@@ -33,6 +35,7 @@ import { createReporter, formatLine, formatStamp, supportsColor } from "../lib/p
  * @typedef {object} Positional
  * @property {string} name as shown in help, such as `<product>/<file>`
  * @property {boolean} [optional]
+ * @property {boolean} [multiple] takes every argument left, so it must be the last one
  */
 
 /**
@@ -66,6 +69,30 @@ const strs = (value) => (Array.isArray(value) ? value : undefined);
 /** @param {string} message */
 const warn = (message) =>
   console.error(formatLine({ message, format: "yellow", color: supportsColor(process.stderr) }));
+
+/**
+ * The reporter for a command that prints JSON lines.
+ *
+ * @param {{
+ *   now: () => string,
+ *   level?: import("../lib/progress.mjs").Level,
+ *   timestamps?: boolean,
+ * }} opts
+ */
+const reporterFor = ({ now, level, timestamps }) =>
+  createReporter({
+    out: process.stdout,
+    err: process.stderr,
+    level,
+    now,
+    timestamps,
+    color: {
+      // Results are colored only for a person at a terminal. FORCE_COLOR alone doesn't, so
+      // stdout piped or redirected anywhere is always plain JSON lines.
+      out: process.stdout.isTTY === true && supportsColor(process.stdout),
+      err: supportsColor(process.stderr),
+    },
+  });
 
 /** Prompts on stderr, so stdout holds only results. `undefined` when there's no terminal. */
 const terminalPrompt = () => {
@@ -355,18 +382,10 @@ Output:
         throw new UsageError("--quiet: can't be used with --verbose");
       }
 
-      const reporter = createReporter({
-        out: process.stdout,
-        err: process.stderr,
-        level: values.quiet === true ? "quiet" : values.verbose === true ? "verbose" : "default",
+      const reporter = reporterFor({
         now,
+        level: values.quiet === true ? "quiet" : values.verbose === true ? "verbose" : "default",
         timestamps: values.timestamps === true,
-        color: {
-          // Results are colored only for a person at a terminal. FORCE_COLOR alone doesn't, so
-          // stdout piped or redirected anywhere is always plain JSON lines.
-          out: process.stdout.isTTY === true && supportsColor(process.stdout),
-          err: supportsColor(process.stderr),
-        },
       });
       /** @type {import("../lib/actions/download.mjs").FileState[]} */
       const states = [];
@@ -414,6 +433,128 @@ Output:
     },
   },
   {
+    name: "index",
+    summary: "Index which patent numbers each stored zip holds",
+    options: {
+      store: { type: "string", multiple: true },
+      "store-dir": { type: "string" },
+      "staging-dir": { type: "string" },
+      check: { type: "boolean" },
+      redo: { type: "boolean" },
+      ...ENV_FILE_OPTION,
+      timestamps: { type: "boolean" },
+    },
+    help: `Usage: patent-fetch index [options]
+
+Bring each store's patent index, <store>/uspto/index.jsonl.gz, up to date with the grant and
+application zips the store holds, for "patent-fetch find" to look numbers up in. Only zips the index
+lacks are read, one at a time. With several stores, a zip is read from the first one that holds the
+same bytes. It never contacts ODP and needs no USPTO_API_KEY.
+
+Prints one JSON line per zip and store on stdout: indexed, copied (from another store's index),
+failed, or unindexed (--check). Zips already indexed are only counted, in the summary on stderr. A
+zip that can't be read is left out, and the next run tries it again. Progress is saved every 50
+zips, so rerunning a stopped run picks up where it left off. Exits 0 when every zip is indexed, and
+2 otherwise.
+
+Options:
+  --check                     Report each zip that isn't indexed as unindexed, reading no zip and
+                              writing nothing
+  --redo                      Also read again the zips an older or newer patent-splitter read, or
+                              whose stored bytes changed. From a bucket, that can mean pulling every
+                              zip, so run it where there's a disk store too
+
+Store:
+  --store <location>          Where files are kept: a directory path, a file: URL, or
+                              s3://<bucket>[/<prefix>]. Repeat it for more stores, at most one
+                              of each kind, in the order they're read; put disk first
+                              (default: $PATENT_FETCH_STORES, comma-separated, else
+                              $PATENT_FETCH_STORE_DIR)
+  --store-dir <path>          Shorthand for one --store <path>
+  --staging-dir <path>        Where a zip pulled from a bucket lands until it's read (default:
+                              $PATENT_FETCH_STAGING_DIR, else <disk store>/.staging); needed
+                              when no store is on disk, except with --check
+
+Environment:
+  --env <path>                Read variables from a .env file; the process environment wins
+
+Output:
+  --timestamps                Start each stderr line with the UTC time, such as
+                              2026-11-17T21:48:40Z, except the live line
+  -h, --help                  Show this help`,
+    run: async ({ values, now }) => {
+      const env = await envFor(values);
+      const reporter = reporterFor({ now, timestamps: values.timestamps === true });
+      try {
+        const { complete } = await indexZips({
+          stores: strs(values.store),
+          storeDir: str(values["store-dir"]),
+          stagingDir: str(values["staging-dir"]),
+          check: values.check === true,
+          redo: values.redo === true,
+          today: todayUtc(),
+          env,
+          onResult: reporter.result,
+          summary: reporter.summary,
+          warn: reporter.warn,
+          progress: reporter.progress,
+        });
+
+        return complete ? 0 : 2;
+      } finally {
+        // Clear the live line, so an error message starts its own.
+        reporter.close();
+      }
+    },
+  },
+  {
+    name: "find",
+    summary: "Find which stored zips hold a patent number",
+    options: {
+      store: { type: "string", multiple: true },
+      "store-dir": { type: "string" },
+      ...ENV_FILE_OPTION,
+    },
+    positionals: [{ name: "<number>", multiple: true }],
+    help: `Usage: patent-fetch find <number>... [options]
+
+Look US patent numbers up in each store's index, which "patent-fetch index" builds, and print a JSON
+array with one object per number: every zip that holds it, best copy first, and the stores that hold
+the zip. It opens no zip, never contacts ODP, and needs no USPTO_API_KEY. Exits 0 when every number
+is found, and 2 otherwise.
+
+Numbers can be written the usual ways:
+  Grants                      11,641,973 or "US 11641973 B2"
+  Other grants                D0452599, "Re. 28,671", PP12345, H2000, T964006
+  Application publications    2001/0011382, US20010011382A1, or US2001011382
+
+A kind code is ignored, with a notice. An application serial number, such as 14/123,456, is refused.
+
+Options:
+  --store <location>          Where files are kept: a directory path, a file: URL, or
+                              s3://<bucket>[/<prefix>]. Repeat it for more stores, at most one
+                              of each kind (default: $PATENT_FETCH_STORES, comma-separated,
+                              else $PATENT_FETCH_STORE_DIR)
+  --store-dir <path>          Shorthand for one --store <path>
+  --env <path>                Read variables from a .env file; the process environment wins
+  -h, --help                  Show this help`,
+    run: async ({ values, positionals, now }) => {
+      const env = await envFor(values);
+      const { progress, warn: notice } = reporterFor({ now });
+      const { results, complete } = await find({
+        numbers: positionals,
+        stores: strs(values.store),
+        storeDir: str(values["store-dir"]),
+        env,
+        warn: notice,
+        progress,
+      });
+      console.log(JSON.stringify(results, null, 2));
+
+      return complete ? 0 : 2;
+    },
+  },
+  {
     name: "ledger",
     summary: "Create and inspect the optional download ledger",
     subcommands: LEDGER_COMMANDS,
@@ -454,7 +595,7 @@ const packageVersion = async () => {
 export const checkPositionals = ({ command, declared = [], given }) => {
   const required = declared.filter((p) => !p.optional);
   const missing = required[given.length];
-  const extra = given[declared.length];
+  const extra = declared.at(-1)?.multiple ? undefined : given[declared.length];
 
   if (missing) {
     throw new UsageError(`${command}: missing ${missing.name}`);

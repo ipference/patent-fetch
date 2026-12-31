@@ -77,8 +77,8 @@ patent-fetch download --year 2024 --store ~/patents --check   # report held, mis
 ```
 
 Settings come from the environment. [.env.example](.env.example) lists every variable. Copy it to
-`.env` and pass it with `--env` on `download` or any `ledger` command. The file isn't expanded (no
-`~` or `$VAR`), so use full paths. A variable already in the environment wins over the file, so a
+`.env` and pass it with `--env` on `download`, `index`, `find`, or any `ledger` command. The file
+isn't expanded (no `~` or `$VAR`), so use full paths. A variable already in the environment wins over the file, so a
 secrets manager can supply the keys while `.env` holds the rest, as with 1Password's `op run`:
 
 ```sh
@@ -91,6 +91,21 @@ where it left off. See [Stopping and resuming a run](docs/downloads.md#stopping-
 
 [docs/downloads.md](docs/downloads.md) covers the store layout, file records, S3 stores such as
 Cloudflare R2, output and exit codes, and what to do about each refusal, stop, and bad file.
+
+## `index` and `find`
+
+`index` records which patent numbers each stored grant and application zip holds, in one small file
+per store. `find` looks numbers up in it, without opening a zip. Neither contacts ODP or needs an API
+key.
+
+```sh
+patent-fetch index --store ~/patents               # reads only zips not indexed yet
+patent-fetch find 11,856,757 --store ~/patents
+patent-fetch find "US 11856757 B2" 2024/0000001 --store ~/patents | jq -r '.[].copies[0].zip'
+```
+
+[docs/index.md](docs/index.md) covers updating an index on a schedule, the order of copies, numbers
+not found, and the file's format.
 
 ## The download ledger
 

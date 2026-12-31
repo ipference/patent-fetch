@@ -2,7 +2,8 @@ schema: spec-driven
 
 context: |
   patent-fetch is a bulk download CLI for USPTO Open Data Portal (ODP) bulk products. Node ESM,
-  JSDoc-typed, no runtime deps beyond the platform. AGENTS.md holds code style and commands.
+  JSDoc-typed. The only runtime dep is patent-splitter, loaded only by `index`. AGENTS.md holds code
+  style and commands.
   Upstream quota is the hard constraint: each file allows 20 downloads per API key per year, and
   a spent download can't be undone. Any design that adds or repeats a download request must say
   how the request is counted and capped.

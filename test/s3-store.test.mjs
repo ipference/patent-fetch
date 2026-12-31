@@ -935,3 +935,114 @@ describe("s3 store stalls", () => {
 function metaOf(rec) {
   return Object.fromEntries(Object.entries(rec).map(([k, v]) => [k, String(v)]));
 }
+
+describe("s3 patent index", () => {
+  const ONE = Buffer.from("index one");
+  /** The fake's ETag for `ONE`: its md5, quoted */
+  const ONE_ETAG = '"b0fea5745f314798d8530c977decb951"';
+  const KEY = "raw/uspto/index.jsonl.gz";
+
+  /** A store under the prefix `raw` whose index is `ONE`. */
+  const withIndex = () => {
+    const opened = open({ prefix: "/raw" });
+    s3.objects.set(`${opened.bucket}/${KEY}`, { body: ONE, meta: {} });
+
+    return opened;
+  };
+
+  /** @param {{ method: string, bucket: string }} opts */
+  const sent = ({ method, bucket }) =>
+    s3.requests.filter((r) => r.method === method && r.key === `${bucket}/${KEY}`);
+
+  test("the first write goes under the prefix, only if there's none", async () => {
+    const { bucket, store } = open({ prefix: "/raw" });
+
+    await store.writeIndex({ source: "uspto", bytes: ONE, version: null });
+
+    assert.deepEqual(s3.objects.get(`${bucket}/${KEY}`), { body: ONE, meta: {} });
+    const [put] = sent({ method: "PUT", bucket });
+    assert.equal(put?.headers["if-none-match"], "*");
+    assert.equal(put?.headers["if-match"], undefined);
+    assert.equal(put?.headers["content-type"], "application/gzip");
+    assert.equal(put?.headers["content-encoding"], undefined);
+  });
+
+  test("a replacement sends the ETag back exactly as returned", async () => {
+    const { bucket, store } = withIndex();
+    const read = await store.readIndex({ source: "uspto" });
+    assert.deepEqual(read, { bytes: ONE, version: ONE_ETAG });
+
+    await store.writeIndex({ source: "uspto", bytes: Buffer.from("two"), version: ONE_ETAG });
+
+    const [put] = sent({ method: "PUT", bucket });
+    assert.equal(put?.headers["if-match"], ONE_ETAG);
+    assert.equal(put?.headers["if-none-match"], undefined);
+    assert.deepEqual(s3.objects.get(`${bucket}/${KEY}`)?.body, Buffer.from("two"));
+  });
+
+  test("of two writes at once against one ETag, one is refused", async () => {
+    const { bucket, store } = withIndex();
+    const write = (/** @type {string} */ text) =>
+      store.writeIndex({ source: "uspto", bytes: Buffer.from(text), version: ONE_ETAG });
+
+    const settled = await Promise.allSettled([write("left"), write("right")]);
+
+    assert.deepEqual(settled.map((r) => r.status).toSorted(), ["fulfilled", "rejected"]);
+    const lost = settled.find((r) => r.status === "rejected");
+    assert.equal(lost?.reason.code, "ECHANGED");
+    const winner = settled[0]?.status === "fulfilled" ? "left" : "right";
+    assert.equal(s3.objects.get(`${bucket}/${KEY}`)?.body.toString(), winner);
+  });
+
+  test("412, 409, and 404 for a missing match are ECHANGED, with no retry", async () => {
+    for (const status of [412, 409, 404]) {
+      const { bucket, store, sleeps } = withIndex();
+      s3.fail("PUT", `${bucket}/${KEY}`, status);
+
+      await assert.rejects(store.writeIndex({ source: "uspto", bytes: ONE, version: ONE_ETAG }), {
+        code: "ECHANGED",
+        message: `s3://${bucket}/${KEY}: changed since it was read`,
+      });
+      assert.deepEqual(sleeps, []);
+    }
+  });
+
+  test("a 500 is tried again", async () => {
+    const { bucket, store, sleeps } = withIndex();
+    s3.fail("GET", `${bucket}/${KEY}`, 500, 1);
+    s3.fail("PUT", `${bucket}/${KEY}`, 500, 1);
+
+    const read = await store.readIndex({ source: "uspto" });
+    await store.writeIndex({
+      source: "uspto",
+      bytes: Buffer.from("two"),
+      version: read?.version ?? null,
+    });
+
+    assert.deepEqual(sleeps, [5000, 5000]);
+    assert.equal(s3.objects.get(`${bucket}/${KEY}`)?.body.toString(), "two");
+  });
+
+  test("a service that refuses the condition stops the run", async () => {
+    const { bucket, store } = withIndex();
+    s3.fail("PUT", `${bucket}/${KEY}`, 400);
+
+    await assert.rejects(store.writeIndex({ source: "uspto", bytes: ONE, version: ONE_ETAG }), {
+      name: "StopError",
+      message: `s3://${bucket}/${KEY}: PUT failed with HTTP 400; stopped the run`,
+    });
+  });
+
+  test("a missing bucket isn't read as a missing index", async () => {
+    const store = create({
+      location: "s3://no-such-bucket",
+      env: ENV,
+      fetch: async () => new Response("<Code>NoSuchBucket</Code>", { status: 404 }),
+    });
+
+    await assert.rejects(store.readIndex({ source: "uspto" }), {
+      name: "StopError",
+      message: "s3://no-such-bucket: no such bucket (HTTP 404); stopped the run",
+    });
+  });
+});

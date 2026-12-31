@@ -43,7 +43,10 @@ own shell, export it, or run `npx openspec config set telemetry.enabled false` o
 `download` reads and writes a store only through the contract in
 [lib/store/store.mjs](../lib/store/store.mjs). A `Store` has `probe` (facts only, never writes),
 `get`, and `put` (copies its input, then the record, and throws `EEXIST` rather than replace a
-file). Each takes a `signal` and must stop when it aborts. The optional `local`, `adopt`, and
+file). `readIndex` and `writeIndex` handle the [patent index](index.md), the only file a store
+replaces: `writeIndex` throws `ECHANGED` when the index isn't the one last read. They take a source,
+not a path, so nothing can replace a bulk file through them. Each method takes a `signal` and must
+stop when it aborts. The optional `local`, `adopt`, and
 `prepare` are for stores with files on local disk. The core checks for those abilities, never for
 a store kind.
 
