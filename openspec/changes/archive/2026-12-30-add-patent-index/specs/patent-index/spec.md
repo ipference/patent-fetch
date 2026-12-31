@@ -96,7 +96,8 @@ from the current splitter version, the entry SHALL be copied and no zip read.
 
 #### Scenario: One store's copy is damaged
 
-- **WHEN** both stores' records have the same sha256 and the first store's copy can't be read
+- **WHEN** both stores' records have the same sha256 and the first store's copy is cut short or
+  can't be read
 - **THEN** the zip is read from the second, both indexes list it, and a warning on stderr names the
   store with the damaged copy
 
@@ -139,10 +140,10 @@ With no staging directory, a run that isn't `--check` SHALL exit 1 with an error
 
 ### Requirement: Zips that can't be indexed
 
-A zip SHALL be checked against its record's sha256 before it's read. One that has no valid record,
-doesn't match it, is damaged, or holds a document whose number can't be read SHALL be reported
-`failed` with the reason and left out of the index whole. The run SHALL go on with the rest and
-exit 2. The next run SHALL try it again.
+No number SHALL be read from a zip until its sha256 matches its record's. A zip that has no valid
+record, doesn't match it, is damaged with no good copy in another store, or holds a document whose
+number can't be read SHALL be reported `failed` with the reason and left out of the index whole.
+The run SHALL go on with the rest and exit 2. The next run SHALL try it again.
 
 #### Scenario: Damaged zip
 

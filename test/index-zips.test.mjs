@@ -546,6 +546,40 @@ describe("index: a damaged copy in one of several stores", () => {
     ]);
   });
 
+  test("so is it when the damage shows before the zip is read", async () => {
+    const { good } = await copies();
+    const root = await tempDir();
+    const bucket = newBucket();
+    const record = recordOf({ path, bytes: good });
+    await onDisk({ root, path, bytes: good.subarray(0, 200), record });
+    inBucket({ bucket, path, bytes: good });
+    const stores = [root, `s3://${bucket}`];
+    const damage = `the copy in ${root} can't be read (bad (size): 200 bytes, record says ${good.length})`;
+
+    const r = await run({ stores });
+
+    assert.equal(r.complete, true);
+    assert.deepEqual(r.reads, ["ipg240102.zip.ID.index.part"]);
+    assert.deepEqual(r.results, [
+      { zip: JAN_2, store: root, state: "indexed", docs: 3 },
+      { zip: JAN_2, store: `s3://${bucket}`, state: "indexed", docs: 3 },
+    ]);
+    assert.deepEqual(r.warnings, [`${JAN_2}: ${damage}; read the one in s3://${bucket} instead`]);
+
+    const redone = await run({ stores, redo: true });
+
+    assert.deepEqual(redone.results, []);
+    assert.deepEqual(redone.warnings, [`${JAN_2}: ${damage}; kept its entry`]);
+
+    await rm(join(root, INDEX));
+    const copied = await run({ stores });
+
+    assert.deepEqual(copied.results, [{ zip: JAN_2, store: root, state: "copied", docs: 3 }]);
+    assert.deepEqual(copied.warnings, [
+      `${JAN_2}: ${damage}; copied the entry from s3://${bucket}'s index`,
+    ]);
+  });
+
   test("a good copy later in the order works for a bucket too", async () => {
     const { good, bad } = await copies();
     const root = await tempDir();
