@@ -70,7 +70,16 @@ describe("parseNumber", () => {
   });
 
   test("an application serial number says what to use instead", () => {
-    for (const input of ["14/123,456", "14/123456", "US 14/123,456", "8/123,456"]) {
+    for (const input of [
+      "14/123,456",
+      "14/123456",
+      "US 14/123,456",
+      "8/123,456",
+      "14 / 123,456",
+      "14/123.456",
+      "US-14/123,456",
+      "u.s. 14/123 456",
+    ]) {
       assert.throws(() => parseNumber(input), {
         name: "UsageError",
         message: `find: ${JSON.stringify(input)} is an application serial number, which the bulk files aren't numbered by; use the grant or publication number`,

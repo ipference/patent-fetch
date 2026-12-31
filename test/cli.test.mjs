@@ -1028,7 +1028,7 @@ describe("cli: find", () => {
     assert.deepEqual(await cli("find", "11856757", "--store", root), {
       code: 2,
       stdout: "",
-      stderr: `patent-fetch: no patent index in ${root}; run \`patent-fetch index\` to build one\n`,
+      stderr: `patent-fetch: no patent index in ${root}; run \`patent-fetch index\` to build one (a store with no weekly zips doesn't get one)\n`,
     });
   });
 });

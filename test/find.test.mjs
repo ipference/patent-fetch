@@ -298,7 +298,7 @@ describe("find: input and stores", () => {
 
     await assert.rejects(run({ numbers: ["11641973"], stores: [root] }), {
       name: "StopError",
-      message: `no patent index in ${root}; run \`patent-fetch index\` to build one`,
+      message: `no patent index in ${root}; run \`patent-fetch index\` to build one (a store with no weekly zips doesn't get one)`,
     });
   });
 
