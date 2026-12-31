@@ -1,11 +1,11 @@
-# Spec Delta
+# patent-index Specification
 
 ## Purpose
 
 Keeps an index of which patent numbers each stored zip holds, and looks numbers up in it, so a
 patent's zip can be found without opening any.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Index command
 
@@ -79,9 +79,8 @@ prefix (`D`, `PP`, `RE`, `H`, `T`, or empty) to ascending runs, each a single in
 
 With several stores, a zip that more than one needs SHALL be read once. It SHALL be read from the
 first store in the run, in order, whose record has the same sha256 as the store being indexed and
-whose copy can be read. When
-another store's index already has an entry with that path and sha256 from the current splitter
-version, the entry SHALL be copied and no zip read.
+whose copy can be read. When another store's index already has an entry with that path and sha256
+from the current splitter version, the entry SHALL be copied and no zip read.
 
 #### Scenario: Building a bucket's index from disk
 
@@ -141,9 +140,9 @@ With no staging directory, a run that isn't `--check` SHALL exit 1 with an error
 ### Requirement: Zips that can't be indexed
 
 A zip SHALL be checked against its record's sha256 before it's read. One that has no valid record,
-doesn't match it, is damaged, or holds a document whose number can't be read SHALL be
-reported `failed` with the reason and left out of the index whole. The run SHALL go on with the
-rest and exit 2. The next run SHALL try it again.
+doesn't match it, is damaged, or holds a document whose number can't be read SHALL be reported
+`failed` with the reason and left out of the index whole. The run SHALL go on with the rest and
+exit 2. The next run SHALL try it again.
 
 #### Scenario: Damaged zip
 
